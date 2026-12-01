@@ -10,6 +10,11 @@ class ExpenseCreationStates(StatesGroup):
     waiting_for_quantity = State()
     waiting_for_payer = State()
     waiting_for_shares = State()
+    waiting_for_custom_amounts = State()
+
+
+class QuickExpenseStates(StatesGroup):
+    confirming = State()
 
 class CardRegistrationStates(StatesGroup):
     waiting_for_card_number = State()

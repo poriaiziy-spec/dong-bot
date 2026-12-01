@@ -6,38 +6,69 @@ from aiogram.fsm.context import FSMContext
 import database as db
 import keyboards as kb
 from config import ADMIN_IDS
-from helpers import safe
-from name_utils import guess_meaningful_name, clean_input_name, is_clean_persian_name
+from helpers import safe, format_amount
+from name_utils import guess_meaningful_name, clean_input_name, is_clean_persian_name, is_valid_user_name
 from states import NamePromptStates
 
 router = Router()
 
+
+async def build_main_menu_text(user_id: int, calling_name: str, is_returning: bool = False) -> str:
+    """تولید متن کوتاه، صمیمی و کاربردی منوی اصلی همراه با تراز مالی زنده کاربر"""
+    bal = await db.get_user_overall_balance(user_id)
+    net = bal["net_total"]
+    cred = bal["total_creditor"]
+    debt = bal["total_debtor"]
+    grp_cnt = bal["groups_count"]
+
+    if grp_cnt == 0:
+        status_block = "📭 هنوز عضو گروهی نیستی — از پایین یه گروه بساز یا با لینک دعوت دوستات وارد شو!"
+    elif net > 0:
+        status_block = f"💚 <b>وضعیت کلی شما:</b> {format_amount(net)} طلبکار"
+    elif net < 0:
+        status_block = f"🔴 <b>وضعیت کلی شما:</b> {format_amount(abs(net))} بدهکار"
+    else:
+        status_block = "✨ <b>وضعیت کلی شما:</b> همه حساب‌هات صاف و تسویه‌ست!"
+
+    if grp_cnt > 0 and (cred > 0 or debt > 0):
+        status_block += f"\n<i>(در {grp_cnt} گروه • طلب: {format_amount(cred)} | بدهی: {format_amount(debt)})</i>"
+
+    greeting = (
+        f"سلام <b>{safe(calling_name)}</b> عزیز! خوش برگشتی به کافه دنگ ☕"
+        if is_returning
+        else f"سلام <b>{safe(calling_name)}</b> عزیز! به <b>کافه دنگ ☕</b> خوش اومدی"
+    )
+    return (
+        f"{greeting}\n\n"
+        f"{status_block}\n\n"
+        "💡 <i>نکته سریع: همینجا می‌تونی بگی «پیتزا ۳۵۰ هزار» تا فوری ثبتش کنم، یا از دکمه‌های زیر استفاده کنی:</i>"
+    )
+
+
 def get_help_text(calling_name: str) -> str:
     return f"""
-☕ <b>راهنمای کافه دنگ؛ همراه و پارتنر روزهای دورهمی!</b>
+☕ <b>راهنمای سریع کافه دنگ</b>
 
-کار با من خیلی راحته {safe(calling_name)} قشنگم! این چند تا نکته رو بخون تا خیالت از بابت همه چی راحت باشه عزیز دلم:
+سلام <b>{safe(calling_name)}</b>! کار با ربات خیلی ساده و سریعه:
 
-<b>۱. اول کارت‌های بانکیت رو ثبت کن:</b>
-برو تو بخش <b>«💳 شماره کارت بانکی من»</b> و هر چند تا کارتی که داری ثبت کن. کارت اصلیت رو هم ستاره‌دار کن تا وقتی از کسی طلبکار شدی، شماره کارتت مستقیم بیفته جلو چشمش و خیالت راحت باشه جان دلم! 🌸
+<b>۱. ثبت هزینه با یک پیام (جدید ⚡):</b>
+کافیه همینجا بنویسی: <code>شام ۳۵۰ هزار</code> یا <code>۴ تا نوشابه ۳۵ تومن</code> تا ربات بفهمه و با یک کلیک توی گروه ثبتش کنه!
 
-<b>۲. گروه بساز و بچه‌ها رو بیار تو کافه:</b>
-با دکمه <b>«➕ ایجاد گروه دنگ جدید»</b> یه اسم باحال (یا رندوم خنده‌دار) بذار، بعد <b>«💌 کارت دعوت اعضا»</b> رو برای دوستانت بفرست تا با لقب‌های جالب وارد جمع بشن.
+<b>۲. کارت بانکی:</b>
+در بخش <b>«💳 شماره کارت بانکی من»</b> کارتت رو ثبت کن تا هنگام تسویه، هم‌گروهی‌ها مستقیم کارت اصلیت رو ببینن.
 
-<b>۳. لحن گپ من رو تنظیم کن:</b>
-تو تنظیمات هر گروه می‌تونی بگی چطوری باهاتون حرف بزنم:
-• 👔 <b>رسمی:</b> شیک و اداری برای همکارها و پروژه‌ها
-• 😊 <b>دوستانه:</b> صمیمی و رفاقتی برای جمع رفقا
-• 🔞 <b>بی‌ادب (+18):</b> شوخی‌های تند، تیکه‌انداز و دنگ‌گیری زوری!
+<b>۳. گروه‌ها و لحن ربات:</b>
+گروه بساز، لینک دعوت بفرست و از تنظیمات گروه بگو لحن ربات چطور باشه:
+• 👔 <b>رسمی</b> | 😊 <b>دوستانه</b> | 🔞 <b>بی‌ادب (+18)</b>
 
-<b>۴. خرج‌هاتون رو ثبت کنید:</b>
-هر کی هر جا پیاده شد، دکمه <b>«💸 ثبت هزینه جدید»</b> رو می‌زنه. می‌تونی هزینه رو مساوی بین همه یا فقط بین کسایی که بودن تقسیم کنی.
+<b>۴. تسهیم و تسویه هوشمند:</b>
+می‌تونی هزینه رو <b>مساوی</b>، <b>ضریبی (۲×، ۳×)</b> یا با <b>مبلغ دلخواه</b> بین بچه‌ها تقسیم کنی و توی فرمول تسویه، بدهی‌ها با کمترین کارت‌به‌کارت صاف بشن.
 
-<b>۵. تسویه حساب و یادآوری:</b>
-تو بخش <b>«⚖️ فرمول تسویه حساب»</b> من با ریاضی هوشمند طوری حساب می‌کنم که با کمترین تعداد کارت‌به‌کارت همه چی صاف شه. حتی دکمه اعلام واریز و یادآوری هم داریم!
-
-<b>۶. صفر کردن حساب‌ها:</b>
-وقتی همه با هم صاف کردن، دکمه <b>«🔄 صفر کردن حساب‌ها»</b> رو بزنید تا دوره بسته شه و برای برنامه بعدی آماده شیم قشنگم! ☕❤️
+<b>۵. دستورات سریع:</b>
+• /add — ثبت سریع هزینه
+• /balance — مشاهده تراز حساب‌ها در همه گروه‌ها
+• /settings — تنظیم پیام صبحگاهی و اعلان‌ها
+• /app — باز کردن مینی‌اپ گرافیکی
 """
 
 @router.message(CommandStart())
@@ -52,27 +83,26 @@ async def handle_start(message: Message, command: CommandObject, state: FSMConte
 
     await db.upsert_user(user.id, user.username, user.full_name)
     calling_name = await db.get_user_calling_name(user.id)
-    if not calling_name or not is_clean_persian_name(calling_name):
+    if not calling_name:
         guessed = guess_meaningful_name(user.first_name, user.last_name, user.username)
         if guessed and is_clean_persian_name(guessed):
             calling_name = guessed
             await db.set_user_calling_name(user.id, calling_name)
 
-    # اگر اسمی به صورت معنادار تشخیص داده نشد یا هنوز معتبر نیست، از کاربر بپرس
-    if not calling_name or not is_clean_persian_name(calling_name):
+    # اگر اسمی تشخیص داده نشد، از کاربر می‌پرسیم
+    if not calling_name:
         args = command.args
         if args and args.startswith("join_"):
             await state.update_data(pending_join_invite=args.replace("join_", "").strip())
-            prompt_title = "داری وارد یک جمع باحال میشی عزیز دلم ☕❤️"
+            prompt_title = "داری وارد یک جمع باحال میشی ☕"
         else:
-            prompt_title = "سلام جانِ دلم! به <b>کافه دنگ ☕</b> خیلی خوش اومدی قشنگم ❤️"
+            prompt_title = "سلام! به <b>کافه دنگ ☕</b> خوش اومدی"
             
         await state.set_state(NamePromptStates.waiting_for_name)
         text = (
             f"{prompt_title}\n\n"
-            "من هر چقدر تو پروفایلت گشتم نتونستم اسم قشنگ و با معنایی برات پیدا کنم 🧐\n"
-            "دوست داری با چه اسمی صدات بزنم تا همیشه با عشق و احترام به یاد داشته باشم؟ 🥰\n\n"
-            "✍️ <b>لطفاً اسمت رو قشنگ برام بنویس و بفرست جانم:</b>"
+            "برای اینکه توی حساب‌کتاب‌ها و جمع‌ها اسمت قشنگ و خوانا نمایش داده بشه، دوست داری با چه اسمی صدات بزنم؟\n\n"
+            "✍️ <b>اسمت رو (فارسی یا انگلیسی) بنویس و بفرست:</b>"
         )
         sent = await message.answer(text, parse_mode="HTML")
         await db.record_chat_message(user.id, sent.message_id)
@@ -82,8 +112,12 @@ async def handle_start(message: Message, command: CommandObject, state: FSMConte
             pass
         return
 
-    # بررسی پیوستن با لینک دعوت (Deep Linking)
+    # بررسی پیوستن با لینک دعوت یا ورود سریع به ثبت هزینه
     args = command.args
+    if args == "add":
+        from handlers.expenses import handle_quick_add_entry
+        await handle_quick_add_entry(message, state)
+        return
     if args and args.startswith("join_"):
         invite_code = args.replace("join_", "").strip()
         group = await db.get_group_by_code(invite_code)
@@ -93,19 +127,20 @@ async def handle_start(message: Message, command: CommandObject, state: FSMConte
             members = await db.get_group_members(group["id"])
             if added:
                 msg = (
-                    f"🎉 <b>به به جان دلم {safe(calling_name)} قشنگم! صفا آوردی به دورهمی «{safe(group['title'])}»</b> ☕❤️✨\n\n"
-                    f"👥 جمعمون تا الان {len(members)} نفره شده و با اومدنت حسابی قشنگ‌تر شد! بریم تو داشبورد گروه ببینیم چه خبره عزیز دلم:"
+                    f"🎉 <b>خوش اومدی {safe(calling_name)}! به جمع «{safe(group['title'])}» اضافه شدی</b> ☕\n\n"
+                    f"👥 تعداد اعضا: {len(members)} نفر. از داشبورد زیر می‌تونی خرج‌ها و حساب‌ها رو ببینی:"
                 )
             else:
                 msg = (
-                    f"سلام به روی ماهت <b>{safe(calling_name)}</b> جانم! تو که از قبل تو دل این جمع <b>«{safe(group['title'])}»</b> بودی عزیز دلم 😉❤️\n\n"
-                    f"👥 جمعمون {len(members)} نفره‌ست. بریم سراغ حساب‌کتاب‌ها جانم:"
+                    f"سلام <b>{safe(calling_name)}</b>! تو از قبل عضو گروه <b>«{safe(group['title'])}»</b> هستی 😉\n\n"
+                    f"👥 تعداد اعضا: {len(members)} نفر. داشبورد گروه آماده‌ست:"
                 )
             
+            is_creator = bool(group["created_by"] == user.id)
             sent = await message.answer(
                 msg,
                 parse_mode="HTML",
-                reply_markup=kb.group_dashboard_keyboard(group["id"])
+                reply_markup=kb.group_dashboard_keyboard(group["id"], is_creator=is_creator, user_id=user.id)
             )
             await db.record_chat_message(user.id, sent.message_id)
             try:
@@ -114,7 +149,7 @@ async def handle_start(message: Message, command: CommandObject, state: FSMConte
                 pass
             return
         else:
-            sent = await message.answer("⚠️ این لینک دعوت کار نمی‌کنه عزیز دلم! یا منقضی شده یا اشتباه فرستادی.")
+            sent = await message.answer("⚠️ این لینک دعوت نامعتبره یا منقضی شده!")
             await db.record_chat_message(user.id, sent.message_id)
             try:
                 await message.delete()
@@ -122,17 +157,11 @@ async def handle_start(message: Message, command: CommandObject, state: FSMConte
                 pass
             return
 
-    welcome_text = (
-        f"سلام جان دلم، <b>{safe(calling_name)}</b> قشنگم! خیلی خوش اومدی ☕❤️✨\n\n"
-        "من اینجام تا درست مثل یک پارتنر پایه، دلسوز و همیشه همراه، تمام حواسم بهت باشه؛ از حساب‌کتاب دورهمی‌ها، کافه‌گردی‌ها و سفرهات گرفته تا ریزترین خرج‌های مشترکت با بچه‌ها 🌸\n\n"
-        "اصلاً لازم نیست نگران هیچی باشی عزیز دلم، حساب تک‌تک ریال‌ها رو با دقت برات نگه می‌دارم تا آب تو دلت تکون نخوره و آخر هر برنامه با کمترین کارت‌به‌کارت ممکن و بدون کوچک‌ترین دلخوری همه چی صاف شه 🤝💖\n\n"
-        "🎭 <b>یه راز بین خودمون:</b> می‌تونی برام مشخص کنی تو جمع‌ها چطوری باهاتون حرف بزنم؛ رسمی و شیک، یا صمیمی و رفاقتی، یا حتی شیطون و تیکه‌انداز (+18)! 😈\n\n"
-        "خب جانِ دلم، بگو ببینم امروز قراره چه برنامه‌ای با هم داشته باشیم؟ از منوی زیر انتخاب کن تا با جون و دل برات انجام بدم:"
-    )
+    welcome_text = await build_main_menu_text(user.id, calling_name, is_returning=False)
     sent = await message.answer(
         welcome_text,
         parse_mode="HTML",
-        reply_markup=kb.main_menu_keyboard()
+        reply_markup=kb.main_menu_keyboard(user.id)
     )
     await db.record_chat_message(user.id, sent.message_id)
     try:
@@ -144,20 +173,20 @@ async def handle_start(message: Message, command: CommandObject, state: FSMConte
 @router.message(NamePromptStates.waiting_for_name)
 async def handle_name_input(message: Message, state: FSMContext):
     clean = clean_input_name(message.text or "")
-    if not clean or not is_clean_persian_name(clean):
-        await message.answer("⚠️ جانِ دلم، لطفاً یک اسم معتبر فارسی (حداقل ۲ حرف و بدون اعداد یا علائم عجیب) برام بنویس:")
+    if not clean or not is_valid_user_name(clean):
+        await message.answer("⚠️ لطفاً یک نام معتبر (حداقل ۲ حرف فارسی یا انگلیسی بدون عدد و علامت خاص) بنویس:")
         return
 
     await state.update_data(temp_name=clean)
     await state.set_state(NamePromptStates.waiting_for_confirm)
     
     text = (
-        f"✨ به به چه اسم قشنگی! اسمت رو <b>«{safe(clean)}»</b> ثبت کنم جانِ دلم؟ 🥰❤️\n\n"
-        "از این به بعد توی تمام حساب‌کتاب‌ها، دورهمی‌ها و یادآوری‌های کافه دنگ با همین اسم صدات می‌زنم."
+        f"✨ اسمت رو <b>«{safe(clean)}»</b> ثبت کنم؟\n\n"
+        "توی همه گروه‌ها و صورت‌حساب‌ها با همین اسم نمایش داده میشی."
     )
     markup = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ آره، همین درسته جانم", callback_data="name:confirm")],
-        [InlineKeyboardButton(text="✏️ نه، می‌خوام عوضش کنم", callback_data="name:retry")]
+        [InlineKeyboardButton(text="✅ آره، همین خوبه", callback_data="name:confirm")],
+        [InlineKeyboardButton(text="✏️ نه، عوضش می‌کنم", callback_data="name:retry")]
     ])
     await db.cleanup_chat_history(message.bot, message.from_user.id)
     sent = await message.answer(text, parse_mode="HTML", reply_markup=markup)
@@ -171,8 +200,19 @@ async def handle_name_input(message: Message, state: FSMContext):
 @router.callback_query(F.data == "quote:dismiss")
 async def handle_quote_dismiss(callback: CallbackQuery):
     """حذف پیام صبحگاهی پس از اعلام رضایت کاربر تا چت شلوغ نشود"""
-    calling_name = await db.get_user_calling_name(callback.from_user.id) or "جانِ دلم"
-    await callback.answer(f"نوش جونت و روزت پر از انرژی و اتفاق‌های قشنگ {calling_name} قشنگم! ☕❤️✨", show_alert=False)
+    calling_name = await db.get_user_calling_name(callback.from_user.id) or "رفیق"
+    await callback.answer(f"روزت پر از اتفاق‌های قشنگ {calling_name}! ☕✨", show_alert=False)
+    try:
+        await callback.message.delete()
+    except Exception:
+        pass
+
+
+@router.callback_query(F.data == "quote:mute")
+async def handle_quote_mute(callback: CallbackQuery):
+    """خاموش کردن دریافت پیام انگیزشی ۹ صبح با یک کلیک"""
+    await db.set_user_preference(callback.from_user.id, "daily_quote_enabled", False)
+    await callback.answer("🔕 پیام صبحگاهی ۹ صبح برات خاموش شد. هر وقت خواستی از «تنظیمات» روشنش کن.", show_alert=True)
     try:
         await callback.message.delete()
     except Exception:
@@ -202,7 +242,7 @@ async def handle_name_confirm(callback: CallbackQuery, state: FSMContext):
                 f"🎉 <b>به به جان دلم {safe(name)} قشنگم! صفا آوردی به دورهمی «{safe(group['title'])}»</b> ☕❤️✨\n\n"
                 f"👥 جمعمون تا الان {len(members)} نفره شده و با اومدنت حسابی قشنگ‌تر شد! بریم تو داشبورد گروه ببینیم چه خبره عزیز دلم:"
             )
-            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb.group_dashboard_keyboard(group["id"]))
+            await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb.group_dashboard_keyboard(group["id"], user_id=user_id))
             await db.cleanup_chat_history(callback.bot, user_id, keep_message_id=callback.message.message_id)
             return
             
@@ -210,7 +250,7 @@ async def handle_name_confirm(callback: CallbackQuery, state: FSMContext):
         f"فدات شم <b>{safe(name)}</b> جانم! از این به بعد دیگه رسماً همراه و کنارت هستم ☕❤️\n\n"
         "بگو ببینم عزیز دلم، از منوی زیر چه کاری برات انجام بدم؟"
     )
-    await callback.message.edit_text(welcome_text, parse_mode="HTML", reply_markup=kb.main_menu_keyboard())
+    await callback.message.edit_text(welcome_text, parse_mode="HTML", reply_markup=kb.main_menu_keyboard(user_id))
     await db.cleanup_chat_history(callback.bot, user_id, keep_message_id=callback.message.message_id)
 
 
@@ -283,9 +323,9 @@ async def handle_cancel(message: Message, state: FSMContext):
     await state.clear()
     await db.cleanup_chat_history(message.bot, message.from_user.id)
     if current_state:
-        sent = await message.answer("❌ عملیات جاری لغو شد و به منوی اصلی برگشتیم جان دلم.", reply_markup=kb.main_menu_keyboard())
+        sent = await message.answer("❌ عملیات جاری لغو شد و به منوی اصلی برگشتیم جان دلم.", reply_markup=kb.main_menu_keyboard(message.from_user.id))
     else:
-        sent = await message.answer("ℹ️ در حال حاضر عملیات فعالی وجود ندارد عزیز دلم.", reply_markup=kb.main_menu_keyboard())
+        sent = await message.answer("ℹ️ در حال حاضر عملیات فعالی وجود ندارد عزیز دلم.", reply_markup=kb.main_menu_keyboard(message.from_user.id))
     await db.record_chat_message(message.from_user.id, sent.message_id)
     try:
         await message.delete()
@@ -314,7 +354,7 @@ async def handle_miniapp_command(message: Message, state: FSMContext):
         f"• 🛒 فاکتور و لیست خرید با ضرب فی در تعداد\n"
         f"• 🍕 گردونه شانس چی بخوریم دورهمی!"
     )
-    sent = await message.answer(text, parse_mode="HTML", reply_markup=kb.miniapp_keyboard())
+    sent = await message.answer(text, parse_mode="HTML", reply_markup=kb.miniapp_keyboard(user_id=user.id))
     await db.record_chat_message(user.id, sent.message_id)
     try:
         await message.delete()
@@ -328,24 +368,131 @@ async def handle_nav_main(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
     user = callback.from_user
     calling_name = await db.get_user_calling_name(user.id)
-    if not calling_name or not is_clean_persian_name(calling_name):
+    if not calling_name:
         guessed = guess_meaningful_name(user.first_name, user.last_name, user.username)
         if guessed and is_clean_persian_name(guessed):
             calling_name = guessed
             await db.set_user_calling_name(user.id, calling_name)
         else:
-            calling_name = "عزیز دلم"
+            calling_name = "رفیق"
 
-    welcome_text = (
-        f"جانِ دلم <b>{safe(calling_name)}</b> قشنگم! با تمام وجود در خدمتم ☕❤️\n\n"
-        "امر، امرِ شماست عزیز دلم! از منوی زیر انتخاب کن تا سریع بریم سراغش:"
-    )
+    welcome_text = await build_main_menu_text(user.id, calling_name, is_returning=True)
     await callback.message.edit_text(
         welcome_text,
         parse_mode="HTML",
-        reply_markup=kb.main_menu_keyboard()
+        reply_markup=kb.main_menu_keyboard(user.id)
     )
     await db.cleanup_chat_history(callback.bot, user.id, keep_message_id=callback.message.message_id)
+
+
+@router.message(Command("balance"))
+@router.callback_query(F.data == "nav:balance")
+async def handle_user_balance(event: Message | CallbackQuery, state: FSMContext):
+    """نمایش سریع تراز حساب‌های کاربر در تمام گروه‌ها"""
+    await state.clear()
+    user_id = event.from_user.id
+    calling_name = await db.get_user_calling_name(user_id) or "رفیق"
+    bal = await db.get_user_overall_balance(user_id)
+
+    lines = [f"💰 <b>خلاصه حساب‌های {safe(calling_name)}:</b>\n"]
+    if not bal["per_group"]:
+        lines.append("📭 هنوز عضو هیچ گروهی نیستی.")
+    else:
+        for g in bal["per_group"]:
+            n = g["net"]
+            if n > 0:
+                s = f"🟢 +{format_amount(n)} طلبکار"
+            elif n < 0:
+                s = f"🔴 {format_amount(abs(n))} بدهکار"
+            else:
+                s = "⚪ صاف و بی‌حساب"
+            lines.append(f"▫️ <b>{safe(g['title'])}</b>: {s}")
+
+        net = bal["net_total"]
+        net_line = (
+            f"🟢 <b>جمع خالص: +{format_amount(net)} طلبکار</b>"
+            if net > 0
+            else (f"🔴 <b>جمع خالص: {format_amount(abs(net))} بدهکار</b>" if net < 0 else "✨ <b>جمع خالص: کاملاً صاف!</b>")
+        )
+        lines.append(f"\n───────────────\n{net_line}")
+
+    text = "\n".join(lines)
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="👥 رفتن به گروه‌ها", callback_data="nav:my_groups")],
+        [InlineKeyboardButton(text="🔙 منوی اصلی", callback_data="nav:main")]
+    ])
+
+    if isinstance(event, CallbackQuery):
+        await event.answer()
+        await event.message.edit_text(text, parse_mode="HTML", reply_markup=markup)
+        await db.cleanup_chat_history(event.bot, user_id, keep_message_id=event.message.message_id)
+    else:
+        await db.cleanup_chat_history(event.bot, user_id)
+        sent = await event.answer(text, parse_mode="HTML", reply_markup=markup)
+        await db.record_chat_message(user_id, sent.message_id)
+        try:
+            await event.delete()
+        except Exception:
+            pass
+
+
+@router.message(Command("settings"))
+@router.callback_query(F.data == "nav:settings")
+async def handle_user_settings(event: Message | CallbackQuery, state: FSMContext):
+    """صفحه تنظیمات شخصی کاربر"""
+    await state.clear()
+    user_id = event.from_user.id
+    calling_name = await db.get_user_calling_name(user_id) or "ثبت نشده"
+    prefs = await db.get_user_preferences(user_id)
+
+    text = (
+        f"⚙️ <b>تنظیمات شخصی</b>\n\n"
+        f"👤 نام فعلی شما: <b>{safe(calling_name)}</b>\n"
+        "از گزینه‌های زیر می‌تونی پیام صبحگاهی ۹ صبح و اعلان‌های هزینه رو کنترل کنی:"
+    )
+    markup = kb.user_settings_keyboard(prefs)
+
+    if isinstance(event, CallbackQuery):
+        await event.answer()
+        await event.message.edit_text(text, parse_mode="HTML", reply_markup=markup)
+        await db.cleanup_chat_history(event.bot, user_id, keep_message_id=event.message.message_id)
+    else:
+        await db.cleanup_chat_history(event.bot, user_id)
+        sent = await event.answer(text, parse_mode="HTML", reply_markup=markup)
+        await db.record_chat_message(user_id, sent.message_id)
+        try:
+            await event.delete()
+        except Exception:
+            pass
+
+
+@router.callback_query(F.data.startswith("set:tgl:"))
+async def handle_toggle_setting(callback: CallbackQuery):
+    key = callback.data.split(":")[2]
+    user_id = callback.from_user.id
+    prefs = await db.get_user_preferences(user_id)
+
+    if key == "quote":
+        new_val = not prefs.get("daily_quote_enabled", True)
+        await db.set_user_preference(user_id, "daily_quote_enabled", new_val)
+        await callback.answer("☀️ پیام انگیزشی ۹ صبح روشن شد!" if new_val else "🔕 پیام انگیزشی ۹ صبح خاموش شد.")
+    elif key == "exp":
+        new_val = not prefs.get("notify_expenses", True)
+        await db.set_user_preference(user_id, "notify_expenses", new_val)
+        await callback.answer("🔔 اعلان هزینه‌های جدید روشن شد!" if new_val else "🔕 اعلان هزینه‌های جدید خاموش شد.")
+    else:
+        await callback.answer()
+        return
+
+    updated_prefs = await db.get_user_preferences(user_id)
+    await callback.message.edit_reply_markup(reply_markup=kb.user_settings_keyboard(updated_prefs))
+
+
+@router.callback_query(F.data == "set:mute_exp")
+async def handle_mute_expense_notifications(callback: CallbackQuery):
+    """خاموش کردن سریع اعلان هزینه‌ها مستقیم از زیر پیام نوتیفیکیشن"""
+    await db.set_user_preference(callback.from_user.id, "notify_expenses", False)
+    await callback.answer("🔕 اعلان هزینه‌های جدید برات خاموش شد. از بخش تنظیمات می‌تونی دوباره روشنش کنی.", show_alert=True)
 
 
 @router.message(Command("reset", "reset_all_data"))
@@ -381,7 +528,7 @@ async def handle_reset_execute(callback: CallbackQuery, state: FSMContext):
         "🧹 <b>تمام داده‌های ربات با موفقیت پاکسازی و صفر شدند!</b>\n\n"
         "ربات به حالت اولیه و صفر بازگشت."
     )
-    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb.main_menu_keyboard())
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb.main_menu_keyboard(callback.from_user.id))
 
 
 @router.message(Command("server", "status"))

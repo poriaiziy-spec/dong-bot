@@ -199,7 +199,8 @@ async def test_all_scenarios():
 
     # ۴. عضو سابق (کاربری که از گروه رفته اما در خرج قبلی سهم داشته):
     exp_former = [
-        {"payer_id": 1, "amount": 50000, "shares": [{"user_id": 999, "share_amount": 50000}]} # 999 در لیست اعضا نیست
+        {"payer_id": 1, "amount": 50000, "shares": [{"user_id": 999, "share_amount": 50000}]},
+        {"payer_id": 2, "amount": 100000, "shares": [{"user_id": 1, "share_amount": 50000}, {"user_id": 2, "share_amount": 50000}]}
     ]
     res_former = calculate_group_balances(members_3, exp_former)
     uids_in_stats = [s["user"]["id"] for s in res_former["member_stats"]]
@@ -207,7 +208,12 @@ async def test_all_scenarios():
     assert len(uids_in_stats) == len(set(uids_in_stats)), "Duplicate user ID in stats!"
     former_stat = next(s for s in res_former["member_stats"] if s["user"]["id"] == 999)
     assert former_stat["net"] == -50000
-    print("✅ آزمون‌های ریاضیات تسویه، دنگ‌های اعشاری، بدهی دورانی و اعضای سابق ۱۰۰٪ پاس شدند.")
+    # تضمین عدم جابه‌جایی بدهی عضو اخراج‌شده در جریان محاسبات بعدی:
+    s_999 = next(s for s in res_former["settlements"] if s["from_user_id"] == 999)
+    assert s_999["to_user_id"] == 1, "Debt of kicked member should remain strictly with the original payer!"
+    assert s_999["amount"] == 50000
+    assert s_999.get("is_ex_member") is True
+    print("✅ آزمون‌های ریاضیات تسویه، دنگ‌های اعشاری، بدهی دورانی و تفکیک قطعی بدهی اعضای سابق ۱۰۰٪ پاس شدند.")
 
     # -------------------------------------------------------------
     # سناریو ۵: تست دیتابیس، چند کارتی، ارتقای خودکار و حذف
@@ -492,7 +498,10 @@ async def test_all_scenarios():
         kb.expense_edit_payer_keyboard(BIG_EXP, BIG_GRP, [{"id": BIG_USER, "full_name": "تست"}], BIG_USER),
         kb.shopping_shares_keyboard(BIG_GRP, [{"id": BIG_USER, "full_name": "تست"}], {BIG_USER}),
         kb.miniapp_keyboard(),
-        kb.miniapp_keyboard(BIG_GRP)
+        kb.miniapp_keyboard(BIG_GRP),
+        kb.user_settings_keyboard({"daily_quote_enabled": True, "notify_expenses": False}),
+        kb.quick_expense_confirm_keyboard([{"id": BIG_GRP, "title": "تست"}], BIG_GRP),
+        kb.shares_select_keyboard(BIG_GRP, [{"id": BIG_USER, "full_name": "تست"}], {BIG_USER}, weights={BIG_USER: 2}, weight_mode=True),
     ]
 
     # همچنین کلیدهای داینامیک درون reports.py و motivational.py
@@ -625,6 +634,32 @@ async def test_all_scenarios():
 
         exp_check = await db.get_expense_by_id(t_exp_id, t_grp_id)
         assert exp_check["payer_id"] == u2_id
+
+        # آزمون ویرایش با سهم دلخواه/ضریبی و عنوان جدید + تنظیمات شخصی در مینی‌اپ
+        exp_custom_edit = await client.post("/api/app/edit_expense", json={
+            "expense_id": t_exp_id,
+            "group_id": t_grp_id,
+            "title": "پیتزا مخصوص دو نفره",
+            "amount": 300000,
+            "payer_id": user_id,
+            "shares": {str(user_id): 200000, str(u2_id): 100000}
+        })
+        assert exp_custom_edit.status == 200
+        assert (await exp_custom_edit.json())["success"] is True
+        exp_custom_chk = await db.get_expense_by_id(t_exp_id, t_grp_id)
+        assert exp_custom_chk["title"] == "پیتزا مخصوص دو نفره"
+        assert exp_custom_chk["amount"] == 300000
+
+        pref_res = await client.post("/api/app/update_preferences", json={
+            "user_id": user_id,
+            "daily_quote_enabled": False,
+            "notify_expenses": True
+        })
+        assert pref_res.status == 200
+        pref_json = await pref_res.json()
+        assert pref_json["success"] is True
+        assert pref_json["preferences"]["daily_quote_enabled"] is False
+        assert "preferences" in (await (await client.get(f"/api/app/user_data?user_id={user_id}")).json())
 
         # ۵. آزمون فاکتور و قلم خرید مینی‌اپ
         shop_post = await client.post("/api/app/add_shopping_item", json={
@@ -910,6 +945,83 @@ async def test_all_scenarios():
                     os.remove(f)
                 except Exception:
                     pass
+
+    # -------------------------------------------------------------
+    # سناریو ۱۱: آزمون ثبت متنی سریع، تسهیم ضریبی، تنظیمات کاربر و نام لاتین
+    # -------------------------------------------------------------
+    print("\n--- [بخش ۱۱] آزمون ثبت سریع متنی، تسهیم ضریبی، تنظیمات و نام‌های جدید ---")
+    from helpers import parse_quick_expense_text, compute_weighted_shares
+    from name_utils import is_valid_user_name
+    from notifications import notify_expense_event
+
+    p1 = parse_quick_expense_text("شام ۳۵۰ هزار")
+    assert p1 and p1["title"] == "شام" and p1["amount"] == 350000
+    p2 = parse_quick_expense_text("بنزین 250k")
+    assert p2 and p2["title"] == "بنزین" and p2["amount"] == 250000
+    p3 = parse_quick_expense_text("4 تا نوشابه 35 هزار")
+    assert p3 and p3["title"] == "نوشابه" and p3["amount"] == 140000
+    p4 = parse_quick_expense_text("350 هزار پیتزا")
+    assert p4 and p4["title"] == "پیتزا" and p4["amount"] == 350000
+    assert parse_quick_expense_text("6037997512345678") is None
+    assert parse_quick_expense_text("/start") is None
+    assert parse_quick_expense_text("لغو") is None
+
+    w_sh = compute_weighted_shares(100000, {1: 2, 2: 1})
+    assert sum(w_sh.values()) == 100000 and w_sh[1] == 66667 and w_sh[2] == 33333
+
+    assert is_valid_user_name("Poriya") is True
+    assert is_valid_user_name("پوریا") is True
+    assert is_valid_user_name("user") is False
+    assert is_valid_user_name("ali123") is False
+
+    old_db = db.DB_PATH
+    ux_db = "test_ux_features.db"
+    if os.path.exists(ux_db):
+        os.remove(ux_db)
+    db.DB_PATH = ux_db
+    try:
+        await db.init_db()
+        await db.upsert_user(501, "alex_u", "Alex Mercer")
+        await db.set_user_calling_name(501, "Alex")
+        assert (await db.get_user_calling_name(501)) == "Alex"
+        # بررسی حفظ نام دلخواه بعد از upsert مجدد
+        await db.upsert_user(501, "alex_u", "Alex Mercer")
+        assert (await db.get_user_calling_name(501)) == "Alex"
+
+        await db.upsert_user(502, "sara_u", "سارا", "سارا")
+        await db.set_user_preference(501, "daily_quote_enabled", False)
+        quote_targets = await db.get_daily_quote_user_ids()
+        assert 501 not in quote_targets and 502 in quote_targets
+
+        ux_gid, _ = await db.create_group("تست فرندلی", 501)
+        await db.add_group_member(ux_gid, 502)
+        await db.add_expense(ux_gid, 501, "شام", 100000, {501: 50000, 502: 50000})
+
+        class MockBot:
+            def __init__(self):
+                self.sent = []
+            async def send_message(self, chat_id, text, **kwargs):
+                self.sent.append((chat_id, text))
+
+        mb = MockBot()
+        cnt = await notify_expense_event("added", ux_gid, 501, "شام", 100000, 501, {501: 50000, 502: 50000}, bot=mb)
+        assert cnt == 1 and len(mb.sent) == 1 and mb.sent[0][0] == 502
+
+        await db.set_user_preference(502, "notify_expenses", False)
+        mb2 = MockBot()
+        cnt2 = await notify_expense_event("added", ux_gid, 501, "شام ۲", 80000, 501, {501: 40000, 502: 40000}, bot=mb2)
+        assert cnt2 == 0 and len(mb2.sent) == 0
+
+        bal = await db.get_user_overall_balance(501)
+        assert bal["net_total"] == 50000 and bal["groups_count"] == 1
+        print("✅ آزمون ثبت متنی سریع، تسهیم ضریبی، تنظیمات کاربر، نام دلخواه و اعلان زنده با موفقیت ۱۰۰٪ پاس شد.")
+    finally:
+        db.DB_PATH = old_db
+        if os.path.exists(ux_db):
+            try:
+                os.remove(ux_db)
+            except Exception:
+                pass
 
     print("\n" + "=" * 60)
     print("🎉 تمامی تست‌های جامع در تمام سناریوهای مرزی با موفقیت ۱۰۰٪ پاس شدند!")

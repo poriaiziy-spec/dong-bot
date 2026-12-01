@@ -3,7 +3,7 @@ import secrets
 from config import DB_PATH
 from random_names import get_random_member_nickname
 from cloud_db_sync import restore_from_cloud, schedule_cloud_backup, backup_to_cloud
-from name_utils import guess_meaningful_name, is_clean_persian_name
+from name_utils import guess_meaningful_name, is_clean_persian_name, is_valid_user_name
 
 async def init_db():
     """ایجاد جداول دیتابیس در صورت عدم وجود"""
@@ -57,6 +57,9 @@ async def init_db():
             "ALTER TABLE groups ADD COLUMN tone TEXT DEFAULT 'friendly';",
             "ALTER TABLE users ADD COLUMN is_active INTEGER DEFAULT 1;",
             "ALTER TABLE users ADD COLUMN calling_name TEXT;",
+            "ALTER TABLE users ADD COLUMN daily_quote_enabled INTEGER DEFAULT 1;",
+            "ALTER TABLE users ADD COLUMN notify_expenses INTEGER DEFAULT 1;",
+            "ALTER TABLE users ADD COLUMN calling_name_custom INTEGER DEFAULT 0;",
             "ALTER TABLE expenses ADD COLUMN is_settlement INTEGER DEFAULT 0;"
         ]:
             try:
@@ -248,13 +251,13 @@ async def fix_all_user_names():
 async def get_user_calling_name(user_id: int) -> str | None:
     """دریافت نام صدا زدن معنادار و تمیز کاربر با اصلاح خودکار نام‌های قدیمی"""
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute("SELECT calling_name, full_name, username FROM users WHERE id = ?", (user_id,)) as cursor:
+        async with db.execute("SELECT calling_name, full_name, username, calling_name_custom FROM users WHERE id = ?", (user_id,)) as cursor:
             row = await cursor.fetchone()
             if not row:
                 return None
             
-            cn, fn, un = row[0], row[1], row[2]
-            if is_clean_persian_name(cn):
+            cn, fn, un, is_custom = row[0], row[1], row[2], bool(row[3])
+            if is_clean_persian_name(cn) or (is_custom and is_valid_user_name(cn)):
                 return cn
                 
             # در صورتی که نام لاتین (مثل poriA Eazi) یا خالی باشد، تلاش برای حدس فارسی
@@ -279,9 +282,12 @@ async def set_user_calling_name(user_id: int, name: str):
     """تنظیم و ذخیره نام صدا زدن کاربر و به‌روزرسانی در تمام گروه‌ها"""
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
-            INSERT INTO users (id, full_name, calling_name, is_active)
-            VALUES (?, ?, ?, 1)
-            ON CONFLICT(id) DO UPDATE SET calling_name = excluded.calling_name, is_active = 1
+            INSERT INTO users (id, full_name, calling_name, calling_name_custom, is_active)
+            VALUES (?, ?, ?, 1, 1)
+            ON CONFLICT(id) DO UPDATE SET
+                calling_name = excluded.calling_name,
+                calling_name_custom = 1,
+                is_active = 1
         """, (user_id, name, name))
         await db.execute("UPDATE group_members SET nickname = ? WHERE user_id = ?", (name, user_id))
         await db.commit()
@@ -289,7 +295,7 @@ async def set_user_calling_name(user_id: int, name: str):
 
 
 async def upsert_user(user_id: int, username: str | None, full_name: str, calling_name: str | None = None):
-    """ثبت یا به‌روزرسانی اطلاعات کاربر به همراه نام معنادار فارسی"""
+    """ثبت یا به‌روزرسانی اطلاعات کاربر به همراه نام معنادار"""
     if not calling_name or not is_clean_persian_name(calling_name):
         guessed = guess_meaningful_name(full_name, None, username)
         if guessed and is_clean_persian_name(guessed):
@@ -298,12 +304,13 @@ async def upsert_user(user_id: int, username: str | None, full_name: str, callin
             calling_name = None
 
     async with aiosqlite.connect(DB_PATH) as db:
-        async with db.execute("SELECT calling_name FROM users WHERE id = ?", (user_id,)) as cursor:
+        async with db.execute("SELECT calling_name, calling_name_custom FROM users WHERE id = ?", (user_id,)) as cursor:
             existing = await cursor.fetchone()
             
         existing_cn = existing[0] if existing else None
+        existing_custom = bool(existing[1]) if existing else False
         final_cn = calling_name
-        if existing_cn and is_clean_persian_name(existing_cn):
+        if existing_cn and (is_clean_persian_name(existing_cn) or (existing_custom and is_valid_user_name(existing_cn))):
             final_cn = existing_cn
         elif not final_cn and existing_cn:
             guessed_old = guess_meaningful_name(existing_cn)
@@ -440,11 +447,104 @@ async def delete_group(group_id: int, creator_id: int) -> bool:
 
 
 async def get_all_user_ids() -> list[int]:
-    """دریافت شناسه‌های تمام کاربران ربات جهت ارسال پیام صبحگاهی"""
+    """دریافت شناسه‌های تمام کاربران فعال ربات"""
     async with aiosqlite.connect(DB_PATH) as db:
         async with db.execute("SELECT id FROM users WHERE is_active != 0 OR is_active IS NULL") as cursor:
             rows = await cursor.fetchall()
             return [r[0] for r in rows]
+
+
+async def get_daily_quote_user_ids() -> list[int]:
+    """دریافت شناسه‌های کاربرانی که پیام صبحگاهی ۹ صبح برایشان فعال است"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("""
+            SELECT id FROM users
+            WHERE (is_active != 0 OR is_active IS NULL)
+              AND (daily_quote_enabled != 0 OR daily_quote_enabled IS NULL)
+        """) as cursor:
+            rows = await cursor.fetchall()
+            return [r[0] for r in rows]
+
+
+async def get_user_preferences(user_id: int) -> dict:
+    """دریافت تنظیمات اعلان و پیام صبحگاهی کاربر"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute(
+            "SELECT daily_quote_enabled, notify_expenses FROM users WHERE id = ?",
+            (user_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            if not row:
+                return {"daily_quote_enabled": True, "notify_expenses": True}
+            return {
+                "daily_quote_enabled": bool(row[0] if row[0] is not None else 1),
+                "notify_expenses": bool(row[1] if row[1] is not None else 1),
+            }
+
+
+async def set_user_preference(user_id: int, field: str, enabled: bool) -> bool:
+    """تغییر وضعیت تنظیمات کاربر (daily_quote_enabled یا notify_expenses)"""
+    if field not in ("daily_quote_enabled", "notify_expenses"):
+        return False
+    val = 1 if enabled else 0
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(f"UPDATE users SET {field} = ? WHERE id = ?", (val, user_id))
+        await db.commit()
+    schedule_cloud_backup()
+    return True
+
+
+async def get_user_overall_balance(user_id: int) -> dict:
+    """محاسبه تراز کلی (طلب، بدهی، خالص و تعداد گروه‌ها) برای نمایش سریع در منو و /balance"""
+    from calculator import calculate_group_balances
+    groups = await get_user_groups(user_id)
+    total_creditor = 0
+    total_debtor = 0
+    per_group = []
+
+    for g in groups:
+        gid = g["id"]
+        members = await get_group_members(gid)
+        active_expenses = await get_active_expenses(gid)
+        balances = calculate_group_balances(members, active_expenses)
+        user_stat = next((m for m in balances.get("member_stats", []) if m["user"]["id"] == user_id), None)
+        net = user_stat["net"] if user_stat else 0
+        if net > 0:
+            total_creditor += net
+        elif net < 0:
+            total_debtor += abs(net)
+        per_group.append({
+            "group_id": gid,
+            "title": g["title"],
+            "net": net,
+            "total_spent": balances.get("total_spent", 0),
+        })
+
+    return {
+        "total_creditor": total_creditor,
+        "total_debtor": total_debtor,
+        "net_total": total_creditor - total_debtor,
+        "groups_count": len(groups),
+        "per_group": per_group,
+    }
+
+
+async def get_last_active_group(user_id: int) -> dict | None:
+    """دریافت آخرین گروهی که کاربر در آن فعالیت داشته یا جدیدترین گروهش"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("""
+            SELECT g.*, MAX(e.created_at) AS last_exp_at
+            FROM groups g
+            JOIN group_members gm ON g.id = gm.group_id
+            LEFT JOIN expenses e ON g.id = e.group_id
+            WHERE gm.user_id = ?
+            GROUP BY g.id
+            ORDER BY COALESCE(last_exp_at, g.created_at) DESC
+            LIMIT 1
+        """, (user_id,)) as cursor:
+            row = await cursor.fetchone()
+            return dict(row) if row else None
 
 
 async def mark_user_inactive(user_id: int):
@@ -467,6 +567,13 @@ async def get_recent_quote_indices(limit: int = 35) -> list[int]:
         async with db.execute("SELECT quote_index FROM daily_quotes_log ORDER BY id DESC LIMIT ?", (limit,)) as cursor:
             rows = await cursor.fetchall()
             return [r[0] for r in rows]
+
+
+async def has_sent_quote_today(sent_date: str) -> bool:
+    """بررسی اینکه آیا پیام صبحگاهی امروز قبلاً ارسال شده است یا خیر"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT 1 FROM daily_quotes_log WHERE sent_date = ? LIMIT 1", (sent_date,)) as cursor:
+            return (await cursor.fetchone()) is not None
 
 
 async def log_sent_quote(quote_index: int, sent_date: str):
@@ -503,7 +610,7 @@ async def get_group_members(group_id: int) -> list[dict]:
             SELECT u.id, u.full_name, u.username, 
                    COALESCE(uc.card_number, u.card_number) AS card_number, 
                    COALESCE(uc.bank_name, u.bank_name) AS bank_name, 
-                   u.calling_name, gm.nickname, gm.joined_at
+                   u.calling_name, u.calling_name_custom, gm.nickname, gm.joined_at
             FROM group_members gm
             JOIN users u ON gm.user_id = u.id
             LEFT JOIN user_cards uc ON uc.user_id = u.id AND uc.is_default = 1
@@ -514,8 +621,9 @@ async def get_group_members(group_id: int) -> list[dict]:
             members = []
             for r in rows:
                 item = dict(r)
+                is_custom = bool(item.get("calling_name_custom"))
                 name = item.get("calling_name") or item.get("nickname")
-                if not name or not is_clean_persian_name(name):
+                if not name or (not is_clean_persian_name(name) and not (is_custom and is_valid_user_name(name))):
                     guessed = guess_meaningful_name(item["full_name"], None, item.get("username"))
                     if guessed and is_clean_persian_name(guessed):
                         name = guessed
@@ -556,7 +664,9 @@ async def get_active_expenses(group_id: int) -> list[dict]:
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute("""
-            SELECT e.*, u.full_name AS payer_name, u.username AS payer_username
+            SELECT e.*, 
+                   COALESCE(u.calling_name, u.full_name) AS payer_name, 
+                   u.username AS payer_username
             FROM expenses e
             JOIN users u ON e.payer_id = u.id
             WHERE e.group_id = ? AND e.settled = 0
@@ -567,7 +677,9 @@ async def get_active_expenses(group_id: int) -> list[dict]:
         # دریافت سهم‌ها برای هر هزینه
         for exp in expenses:
             async with db.execute("""
-                SELECT es.user_id, es.share_amount, u.full_name, u.username
+                SELECT es.user_id, es.share_amount, 
+                       COALESCE(u.calling_name, u.full_name) AS full_name, 
+                       u.username
                 FROM expense_shares es
                 JOIN users u ON es.user_id = u.id
                 WHERE es.expense_id = ?
@@ -649,6 +761,9 @@ async def update_expense_amount(expense_id: int, group_id: int, new_amount: int)
             share_rows = await cursor.fetchall()
             user_ids = [r["user_id"] for r in share_rows]
 
+        # حذف شناسه‌های تکراری جهت جلوگیری از خرابی جدول سهم‌ها
+        user_ids = list(dict.fromkeys(user_ids))
+
         if not user_ids:
             return False, "سهمی برای این هزینه ثبت نشده است."
 
@@ -659,14 +774,14 @@ async def update_expense_amount(expense_id: int, group_id: int, new_amount: int)
         # به‌روزرسانی مبلغ هزینه
         await db.execute("UPDATE expenses SET amount = ? WHERE id = ? AND group_id = ?", (new_amount, expense_id, group_id))
 
-        # به‌روزرسانی سهم‌ها
+        # حذف سهم‌های قبلی و ثبت مجدد سهم‌های تمیز و بدون تکرار
+        await db.execute("DELETE FROM expense_shares WHERE expense_id = ?", (expense_id,))
         for i, uid in enumerate(user_ids):
             share_amt = base_share + (remainder if i == 0 else 0)
             await db.execute("""
-                UPDATE expense_shares 
-                SET share_amount = ? 
-                WHERE expense_id = ? AND user_id = ?
-            """, (share_amt, expense_id, uid))
+                INSERT INTO expense_shares (expense_id, user_id, share_amount)
+                VALUES (?, ?, ?)
+            """, (expense_id, uid, share_amt))
 
         await db.commit()
         schedule_cloud_backup()
@@ -779,6 +894,67 @@ async def update_expense_participants(
                 INSERT INTO expense_shares (expense_id, user_id, share_amount)
                 VALUES (?, ?, ?)
             """, (expense_id, int(uid), int(share_amt)))
+
+        await db.commit()
+        schedule_cloud_backup()
+        return True, None
+
+
+async def update_expense_full(
+    expense_id: int,
+    group_id: int,
+    new_title: str | None = None,
+    new_amount: int | None = None,
+    new_payer_id: int | None = None,
+    new_shares: dict[int, int] | None = None
+) -> tuple[bool, str | None]:
+    """
+    ویرایش کامل هزینه (عنوان، مبلغ، پرداخت‌کننده و سهم‌های دلخواه/ضریبی یا مساوی).
+    """
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT id, title, amount, payer_id, settled FROM expenses WHERE id = ? AND group_id = ?", (expense_id, group_id)) as cursor:
+            exp_row = await cursor.fetchone()
+            if not exp_row:
+                return False, "هزینه یافت نشد."
+            if exp_row["settled"]:
+                return False, "این هزینه قبلاً تسویه شده و قابل ویرایش نیست."
+
+        final_title = new_title.strip() if (new_title and new_title.strip()) else exp_row["title"]
+        final_amount = int(new_amount) if (new_amount and int(new_amount) > 0) else exp_row["amount"]
+        final_payer = int(new_payer_id) if new_payer_id else exp_row["payer_id"]
+
+        if new_payer_id:
+            async with db.execute("SELECT user_id FROM group_members WHERE group_id = ? AND user_id = ?", (group_id, final_payer)) as cursor:
+                if not await cursor.fetchone():
+                    return False, "کاربر پرداخت‌کننده عضو گروه نیست."
+
+        if new_shares is not None:
+            clean_shares = {int(k): int(v) for k, v in new_shares.items() if int(v) > 0}
+            if not clean_shares:
+                return False, "حداقل باید یک نفر در دنگ سهیم باشد."
+            shares_sum = sum(clean_shares.values())
+            if abs(shares_sum - final_amount) > 5:
+                return False, "مجموع سهم اعضا باید با مبلغ کل هزینه برابر باشد."
+            # تطبیق دقیق رندینگ ۱-۵ تومانی با آخرین سهم
+            if shares_sum != final_amount:
+                last_uid = list(clean_shares.keys())[-1]
+                clean_shares[last_uid] += (final_amount - shares_sum)
+        else:
+            clean_shares = None
+
+        await db.execute(
+            "UPDATE expenses SET title = ?, amount = ?, payer_id = ? WHERE id = ? AND group_id = ?",
+            (final_title, final_amount, final_payer, expense_id, group_id)
+        )
+
+        if clean_shares is not None:
+            await db.execute("DELETE FROM expense_shares WHERE expense_id = ?", (expense_id,))
+            for uid, s_amt in clean_shares.items():
+                await db.execute(
+                    "INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES (?, ?, ?)",
+                    (expense_id, uid, s_amt)
+                )
 
         await db.commit()
         schedule_cloud_backup()

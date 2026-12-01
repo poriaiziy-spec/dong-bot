@@ -445,6 +445,52 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             transform: translateY(-1px);
         }
 
+        /* چیپ‌های فیلتر هزینه‌ها و بدهکار/طلبکار */
+        .filter-chip {
+            flex: 0 0 auto;
+            background: rgba(22, 30, 49, 0.7);
+            border: 1px solid var(--border-glass);
+            border-radius: var(--radius-full);
+            padding: 6px 13px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--text-sub);
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            white-space: nowrap;
+            user-select: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .filter-chip:hover {
+            border-color: rgba(245, 158, 11, 0.5);
+            color: var(--text-main);
+        }
+
+        .filter-chip.active {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            color: #080c14;
+            border-color: #f59e0b;
+            box-shadow: 0 4px 14px var(--gold-glow);
+            font-weight: 800;
+        }
+
+        .filter-chip.green.active {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: #ffffff;
+            border-color: #10b981;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
+        }
+
+        .filter-chip.red.active {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            color: #ffffff;
+            border-color: #ef4444;
+            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.3);
+        }
+
         /* ردیف‌های تسویه و هزینه‌ها */
         .item-row {
             display: flex;
@@ -1009,16 +1055,21 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
 
                 <div class="form-group">
                     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
-                        <label class="form-label" style="margin:0;">کسانی که در دنگ سهیم هستند:</label>
+                        <label class="form-label" style="margin:0;">روش تقسیم بین اعضا:</label>
                         <span style="font-size:0.78rem; color:var(--gold-primary); cursor:pointer; font-weight:700;" onclick="toggleAllExpenseMembers()">انتخاب / لغو همه</span>
+                    </div>
+                    <div class="segmented-control" style="margin-bottom:10px;">
+                        <button type="button" class="segment-btn active" id="splitModeEqual" onclick="setExpenseSplitMode('equal')">مساوی</button>
+                        <button type="button" class="segment-btn" id="splitModeWeighted" onclick="setExpenseSplitMode('weighted')">ضریبی (۲×)</button>
+                        <button type="button" class="segment-btn" id="splitModeCustom" onclick="setExpenseSplitMode('custom')">مبلغ دلخواه</button>
                     </div>
                     <div class="members-checklist" id="expenseMembersChecklist">
                     </div>
                 </div>
 
-                <div style="background:var(--bg-inner); border:1px solid var(--border-glass); border-radius:var(--radius-md); padding:14px 16px; display:flex; justify-content:space-between; margin-bottom:18px;">
-                    <span style="color:var(--text-sub); font-size:0.9rem;">سهم هر نفر:</span>
-                    <strong id="previewPerShare" style="color:var(--emerald-main); font-size:1.1rem;">۰ تومان</strong>
+                <div style="background:var(--bg-inner); border:1px solid var(--border-glass); border-radius:var(--radius-md); padding:14px 16px; display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; gap:10px;">
+                    <span id="previewPerShareLabel" style="color:var(--text-sub); font-size:0.9rem;">سهم هر نفر:</span>
+                    <strong id="previewPerShare" style="color:var(--emerald-main); font-size:1.05rem;">۰ تومان</strong>
                 </div>
 
                 <button class="btn-primary" onclick="submitNewExpense()">
@@ -1234,6 +1285,18 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 </div>
             </div>
 
+            <div style="background: var(--bg-inner); border: 1px solid var(--border-glass); border-radius: var(--radius-md); padding: 12px 14px; margin-bottom: 16px;">
+                <div style="font-size: 0.82rem; font-weight: 800; color: var(--gold-primary); margin-bottom: 10px;">⚙️ تنظیمات اعلان‌ها و پیام صبحگاهی</div>
+                <label style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; cursor: pointer; font-size: 0.84rem;">
+                    <span>☀️ پیام انگیزشی ۹ صبح</span>
+                    <input type="checkbox" id="prefQuoteToggle" checked onchange="updateUserPreference('daily_quote_enabled', this.checked)" style="width:18px; height:18px; accent-color:var(--gold-primary);">
+                </label>
+                <label style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-top: 1px solid rgba(255,255,255,0.06); cursor: pointer; font-size: 0.84rem;">
+                    <span>🔔 اعلان ثبت و تغییر هزینه توسط بقیه</span>
+                    <input type="checkbox" id="prefNotifyToggle" checked onchange="updateUserPreference('notify_expenses', this.checked)" style="width:18px; height:18px; accent-color:var(--emerald-main);">
+                </label>
+            </div>
+
             <div style="font-size: 0.76rem; color: var(--text-muted); text-align: center; margin-bottom: 18px; line-height: 1.6;">
                 🔒 حساب و اطلاعات مالی شما کاملاً اختصاصی و ایمن است و هیچ کاربر دیگری به پنل شما دسترسی ندارد.
             </div>
@@ -1424,12 +1487,12 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
 
             <div class="form-group" style="margin-bottom:12px;">
                 <label style="font-size:0.78rem; color:var(--text-sub); margin-bottom:4px; display:block;">عنوان هزینه:</label>
-                <div id="editExpTitleDisplay" style="font-size:0.92rem; font-weight:800; color:var(--text-main); padding:8px 12px; background:var(--bg-inner); border-radius:var(--radius-sm); border:1px solid var(--border-glass);"></div>
+                <input type="text" id="editExpTitleInput" class="form-control" placeholder="عنوان هزینه">
             </div>
 
             <div class="form-group" style="margin-bottom:14px;">
                 <label style="font-size:0.78rem; color:var(--text-sub); margin-bottom:4px; display:block;">مبلغ کل (تومان):</label>
-                <input type="number" id="editExpAmountInput" class="form-control" placeholder="مبلغ به تومان">
+                <input type="number" id="editExpAmountInput" class="form-control" placeholder="مبلغ به تومان" oninput="updateEditSharePreview()">
             </div>
 
             <div class="form-group" style="margin-bottom:14px;">
@@ -1440,11 +1503,17 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
 
             <div style="background:var(--bg-inner); border:1px solid var(--border-glass); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:16px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                    <span style="font-size:0.84rem; font-weight:700; color:var(--gold-primary);">👥 افراد سهیم در دنگ:</span>
+                    <span style="font-size:0.84rem; font-weight:700; color:var(--gold-primary);">👥 افراد و روش تقسیم:</span>
                     <button type="button" onclick="toggleAllEditExpMembers()" style="background:transparent; border:none; color:var(--text-sub); font-size:0.75rem; cursor:pointer; text-decoration:underline;">انتخاب / لغو همه</button>
                 </div>
-                <div id="editExpMembersList" class="members-checklist" style="max-height:130px; overflow-y:auto; display:flex; flex-wrap:wrap; gap:6px;">
+                <div class="segmented-control" style="margin-bottom:10px;">
+                    <button type="button" class="segment-btn active" id="editSplitEqual" onclick="setEditSplitMode('equal')">مساوی</button>
+                    <button type="button" class="segment-btn" id="editSplitWeighted" onclick="setEditSplitMode('weighted')">ضریبی (۲×)</button>
+                    <button type="button" class="segment-btn" id="editSplitCustom" onclick="setEditSplitMode('custom')">مبلغ دلخواه</button>
                 </div>
+                <div id="editExpMembersList" class="members-checklist" style="max-height:170px; overflow-y:auto; display:flex; flex-wrap:wrap; gap:6px;">
+                </div>
+                <div id="editShareStatusPreview" style="font-size:0.76rem; color:var(--emerald-main); margin-top:8px; font-weight:700;"></div>
             </div>
 
             <div style="display:flex; gap:10px;">
@@ -1502,9 +1571,49 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             userData: null,
             currentGroupId: null,
             expenseMode: 'simple',
+            expenseSplitMode: 'equal',
+            expenseWeights: {},
+            editSplitMode: 'equal',
+            editWeights: {},
             selectedFoodCategory: 'all',
-            customFoods: []
+            customFoods: [],
+            expenseFilter: 'all',
+            expenseMemberFilter: 'all',
+            expenseRoleFilter: 'any',
+            settlementFilter: 'all'
         };
+
+        function setExpenseFilter(filterName) {
+            appState.expenseFilter = filterName;
+            renderGroupsTab();
+            if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
+        }
+
+        function onExpenseMemberFilterChange(val) {
+            appState.expenseMemberFilter = val;
+            renderGroupsTab();
+            if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
+        }
+
+        function onExpenseRoleFilterChange(val) {
+            appState.expenseRoleFilter = val;
+            renderGroupsTab();
+            if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
+        }
+
+        function resetExpenseFilters() {
+            appState.expenseFilter = 'all';
+            appState.expenseMemberFilter = 'all';
+            appState.expenseRoleFilter = 'any';
+            renderGroupsTab();
+            if (tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+        }
+
+        function setSettlementFilter(filterName) {
+            appState.settlementFilter = filterName;
+            renderGroupsTab();
+            if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
+        }
 
         // فهرست پیش‌فرض غذاهای کافه دنگ
         const FOOD_DATABASE = [
@@ -1576,31 +1685,101 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             if (tabId === 'food') renderCustomFoodsList();
         }
 
+        function extractTelegramUserId() {
+            // ۱. بررسی پارامتر URL (?user_id=...)
+            try {
+                const urlParams = new URLSearchParams(window.location.search);
+                const qUid = urlParams.get('user_id');
+                if (qUid && /^\d+$/.test(qUid)) return parseInt(qUid);
+            } catch(e) {}
+
+            // ۲. آبجکت تلگرام وب‌اپ (initDataUnsafe)
+            if (window.Telegram?.WebApp?.initDataUnsafe?.user?.id) {
+                return window.Telegram.WebApp.initDataUnsafe.user.id;
+            }
+
+            // ۳. پارس مستقیم رشته خام initData
+            if (window.Telegram?.WebApp?.initData) {
+                try {
+                    const params = new URLSearchParams(window.Telegram.WebApp.initData);
+                    const userStr = params.get('user');
+                    if (userStr) {
+                        const u = JSON.parse(userStr);
+                        if (u && u.id) return parseInt(u.id);
+                    }
+                } catch(e) {}
+            }
+
+            // ۴. بررسی هش URL برای تلگرام وب (#tgWebAppData=...)
+            if (window.location.hash) {
+                try {
+                    const hashStr = window.location.hash.replace(/^#/, '');
+                    const hParams = new URLSearchParams(hashStr);
+                    const tgData = hParams.get('tgWebAppData');
+                    if (tgData) {
+                        const inner = new URLSearchParams(tgData);
+                        const userStr = inner.get('user');
+                        if (userStr) {
+                            const u = JSON.parse(userStr);
+                            if (u && u.id) return parseInt(u.id);
+                        }
+                    }
+                } catch(e) {}
+            }
+
+            // ۵. بررسی حافظه مرورگر از سشن قبلی
+            try {
+                const saved = localStorage.getItem('dong_cafe_user_id');
+                if (saved && /^\d+$/.test(saved)) return parseInt(saved);
+            } catch(e) {}
+
+            return null;
+        }
+
         // بارگذاری داده‌ها از بک‌اند
         async function loadData() {
             try {
-                let url = '/api/app/user_data';
-                if (tg?.initDataUnsafe?.user?.id) {
-                    appState.userId = tg.initDataUnsafe.user.id;
-                    url += '?user_id=' + appState.userId;
-                } else if (appState.userId) {
-                    url += '?user_id=' + appState.userId;
+                const foundUid = extractTelegramUserId();
+                if (foundUid) {
+                    appState.userId = parseInt(foundUid);
+                    try { localStorage.setItem('dong_cafe_user_id', foundUid.toString()); } catch(e) {}
+                }
+
+                let url = '/api/app/user_data?_t=' + Date.now();
+                if (appState.userId) {
+                    url += '&user_id=' + appState.userId;
                 }
 
                 const urlParams = new URLSearchParams(window.location.search);
                 const qGroupId = urlParams.get('group_id');
-                if (qGroupId) appState.currentGroupId = parseInt(qGroupId);
+                if (!appState.currentGroupId && qGroupId) {
+                    appState.currentGroupId = parseInt(qGroupId);
+                }
 
-                const res = await fetch(url);
+                const headers = { 'Content-Type': 'application/json' };
+                if (appState.userId) {
+                    headers['X-User-Id'] = appState.userId.toString();
+                }
+                if (window.Telegram?.WebApp?.initData) {
+                    headers['X-Telegram-Init-Data'] = window.Telegram.WebApp.initData;
+                }
+
+                const res = await fetch(url, { headers, cache: 'no-store' });
                 if (!res.ok) throw new Error('خطا در دریافت اطلاعات');
                 const data = await res.json();
+
+                if (!data.user) {
+                    if (data.error) showToast(data.error);
+                    document.getElementById('userNameHeader').innerText = 'کاربر گرامی';
+                    return;
+                }
+
                 appState.userData = data;
                 appState.customFoods = data.custom_foods || [];
+                appState.userId = parseInt(data.user.id);
+                try { localStorage.setItem('dong_cafe_user_id', data.user.id.toString()); } catch(e) {}
 
-                if (data.user) {
-                    appState.userId = data.user.id;
-                    document.getElementById('userNameHeader').innerText = data.user.calling_name || data.user.full_name || 'کاربر گرامی';
-                }
+                document.getElementById('userNameHeader').innerText = data.user.calling_name || data.user.full_name || 'کاربر گرامی';
 
                 renderDashboard(data);
                 renderCustomFoodsList();
@@ -1609,6 +1788,14 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                     if (!appState.currentGroupId || !data.groups.some(g => g.id === appState.currentGroupId)) {
                         appState.currentGroupId = data.groups[0].id;
                     }
+                }
+
+                // به‌روزرسانی آنی تب باز فعلی با داده‌های جدید
+                const activeTabEl = document.querySelector('.tab-content.active');
+                if (activeTabEl) {
+                    if (activeTabEl.id === 'tab-groups') renderGroupsTab();
+                    else if (activeTabEl.id === 'tab-shopping') renderShoppingList();
+                    else if (activeTabEl.id === 'tab-food') renderCustomFoodsList();
                 }
 
                 showToast('اطلاعات به‌روز شد ☕');
@@ -1716,7 +1903,31 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                         </div>
                         <button class="copy-btn" onclick="copyInviteLink('${currentGroup.invite_code}')">💌 لینک دعوت</button>
                     </div>
+            `;
 
+            // بخش تسویه حساب بدهی‌ها
+            const allSettlements = currentGroup.balances?.settlements || [];
+            const myUid = appState.userId ? parseInt(appState.userId) : null;
+            let meReceiveCount = 0;
+            let mePayCount = 0;
+            if (myUid) {
+                allSettlements.forEach(s => {
+                    const toId = s.to_user_id || s.to_user?.id;
+                    const fromId = s.from_user_id || s.from_user?.id;
+                    if (toId == myUid) meReceiveCount++;
+                    if (fromId == myUid) mePayCount++;
+                });
+            }
+
+            let filteredSettlements = allSettlements.filter(s => {
+                const toId = s.to_user_id || s.to_user?.id;
+                const fromId = s.from_user_id || s.from_user?.id;
+                if (appState.settlementFilter === 'me_receive') return toId == myUid;
+                if (appState.settlementFilter === 'me_pay') return fromId == myUid;
+                return true;
+            });
+
+            groupHtml += `
                     <!-- بخش تسویه حساب بدهی‌ها -->
                     <div style="margin-top:18px;">
                         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
@@ -1732,11 +1943,24 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                                 </button>
                             </div>
                         </div>
+
+                        ${allSettlements.length > 0 ? `
+                            <div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; margin-bottom:10px; scrollbar-width:none;">
+                                <button class="filter-chip ${appState.settlementFilter === 'all' ? 'active' : ''}" onclick="setSettlementFilter('all')">
+                                    همه تسویه‌ها (${allSettlements.length})
+                                </button>
+                                <button class="filter-chip green ${appState.settlementFilter === 'me_receive' ? 'active' : ''}" onclick="setSettlementFilter('me_receive')">
+                                    🟢 طلب‌های من / دریافتی (${meReceiveCount})
+                                </button>
+                                <button class="filter-chip red ${appState.settlementFilter === 'me_pay' ? 'active' : ''}" onclick="setSettlementFilter('me_pay')">
+                                    🔴 بدهی‌های من / پرداختی (${mePayCount})
+                                </button>
+                            </div>
+                        ` : ''}
             `;
 
-            const settlements = currentGroup.balances?.settlements || [];
-            if (settlements.length > 0) {
-                settlements.forEach(s => {
+            if (filteredSettlements.length > 0) {
+                filteredSettlements.forEach(s => {
                     const fromUser = s.from_user || {};
                     const toUser = s.to_user || {};
                     const fromName = s.from_name || fromUser.display_name || fromUser.nickname || fromUser.calling_name || fromUser.full_name || 'عضو';
@@ -1755,6 +1979,7 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                                     <span style="color:var(--rose-main);">${fromName}</span>
                                     <span style="color:var(--text-sub); font-size:0.84rem; margin:0 6px;">بدهد به ➔</span>
                                     <span style="color:var(--emerald-main);">${toName}</span>
+                                    ${s.is_ex_member ? '<span style="background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.4); color:var(--rose-main); font-size:0.68rem; padding:2px 6px; border-radius:4px; margin-right:6px; font-weight:700;">🔒 تسویه مستقیم عضو سابق</span>' : ''}
                                 </div>
                                 <div class="item-price" style="font-size:1.1rem;">${formatToman(s.amount)}</div>
                             </div>
@@ -1782,6 +2007,12 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                         </div>
                     `;
                 });
+            } else if (allSettlements.length > 0) {
+                groupHtml += `
+                    <div style="background:var(--bg-inner); border:1px dashed var(--border-glass); border-radius:var(--radius-md); padding:14px; text-align:center; color:var(--text-sub); font-size:0.84rem;">
+                        هیچ تسویه‌ای در این دسته‌بندی وجود ندارد ✨
+                    </div>
+                `;
             } else {
                 groupHtml += `
                     <div style="background:var(--bg-inner); border:1px solid var(--border-glass); border-radius:var(--radius-md); padding:14px; text-align:center; color:var(--emerald-main); font-size:0.9rem; font-weight:700;">
@@ -1790,22 +2021,159 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 `;
             }
 
-            // لیست آخرین هزینه‌ها
+            // ۲. بخش هزینه‌ها و فاکتورهای گروه به همراه ابزار کامل فیلتر بدهکار / طلبکار
+            const allExpenses = currentGroup.expenses || [];
+            const memberStats = currentGroup.balances?.member_stats || [];
+            const netCreditorUids = new Set(memberStats.filter(m => (m.net || 0) > 0.5).map(m => m.user.id));
+            const netDebtorUids = new Set(memberStats.filter(m => (m.net || 0) < -0.5).map(m => m.user.id));
+
+            let countAll = allExpenses.length;
+            let countCreditorMe = 0;
+            let countDebtorMe = 0;
+            let countSettlements = 0;
+
+            allExpenses.forEach(e => {
+                if (e.is_settlement) countSettlements++;
+                if (myUid) {
+                    if (e.payer_id === myUid && !e.is_settlement) countCreditorMe++;
+                    if (e.payer_id !== myUid && (e.shares || []).some(s => s.user_id === myUid) && !e.is_settlement) countDebtorMe++;
+                }
+            });
+
+            // اعمال فیلتر سریع
+            let filteredExpenses = allExpenses.filter(e => {
+                if (appState.expenseFilter === 'creditor_me') {
+                    return myUid && e.payer_id === myUid && !e.is_settlement;
+                }
+                if (appState.expenseFilter === 'debtor_me') {
+                    return myUid && e.payer_id !== myUid && (e.shares || []).some(s => s.user_id === myUid) && !e.is_settlement;
+                }
+                if (appState.expenseFilter === 'group_creditors') {
+                    return netCreditorUids.has(e.payer_id);
+                }
+                if (appState.expenseFilter === 'group_debtors') {
+                    return (e.shares || []).some(s => netDebtorUids.has(s.user_id));
+                }
+                if (appState.expenseFilter === 'settlement') {
+                    return Boolean(e.is_settlement);
+                }
+                return true;
+            });
+
+            // اعمال فیلتر عضو و نقش
+            if (appState.expenseMemberFilter && appState.expenseMemberFilter !== 'all') {
+                const targetUid = parseInt(appState.expenseMemberFilter);
+                const role = appState.expenseRoleFilter || 'any';
+                filteredExpenses = filteredExpenses.filter(e => {
+                    const isPayer = (e.payer_id === targetUid);
+                    const isDebtor = (e.shares || []).some(s => s.user_id === targetUid) && (!isPayer || (e.shares || []).length > 1);
+                    if (role === 'creditor') return isPayer;
+                    if (role === 'debtor') return isDebtor && !isPayer;
+                    return isPayer || isDebtor;
+                });
+            }
+
+            // گزینه‌های اعضا در دراپ‌داون فیلتر
+            let memberOptionsHtml = '';
+            (currentGroup.members || []).forEach(m => {
+                const stat = memberStats.find(s => s.user.id === m.id);
+                const net = stat ? (stat.net || 0) : 0;
+                let statusLabel = '⚪ صاف';
+                if (net > 0) statusLabel = '🟢 طلبکار';
+                else if (net < 0) statusLabel = '🔴 بدهکار';
+                const mName = m.display_name || m.nickname || m.full_name || 'عضو';
+                const isSelected = appState.expenseMemberFilter == m.id ? 'selected' : '';
+                memberOptionsHtml += `<option value="${m.id}" ${isSelected}>${mName} (${statusLabel})</option>`;
+            });
+
+            const hasActiveFilters = (appState.expenseFilter !== 'all' || appState.expenseMemberFilter !== 'all' || appState.expenseRoleFilter !== 'any');
+
             groupHtml += `
                     <div style="margin-top:22px;">
-                        <div style="font-size:0.94rem; font-weight:800; margin-bottom:10px; color:var(--gold-primary);">
-                            💸 هزینه‌های اخیر گروه:
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+                            <div style="font-size:0.94rem; font-weight:800; color:var(--gold-primary);">
+                                💸 هزینه‌ها و فاکتورهای گروه:
+                            </div>
+                            ${hasActiveFilters ? `
+                                <button class="copy-btn" style="padding:4px 8px; font-size:0.74rem; background:rgba(239,68,68,0.1); color:var(--rose-main); border-color:rgba(239,68,68,0.3);" onclick="resetExpenseFilters()">
+                                    ✕ پاک کردن فیلترها
+                                </button>
+                            ` : ''}
+                        </div>
+
+                        <!-- جعبه ابزار فیلتر بدهکار / طلبکار -->
+                        <div style="background:var(--bg-inner); border:1px solid var(--border-glass); border-radius:var(--radius-md); padding:12px; margin-bottom:14px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                                <div style="font-size:0.78rem; color:var(--text-sub); font-weight:700;">
+                                    🎯 فیلتر سریع بدهکار و طلبکار:
+                                </div>
+                                <div style="font-size:0.74rem; color:var(--text-muted);">
+                                    نمایش ${filteredExpenses.length} از ${allExpenses.length} هزینه
+                                </div>
+                            </div>
+                            
+                            <!-- چیپ‌های فیلتر سریع -->
+                            <div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:8px; scrollbar-width:none;">
+                                <button class="filter-chip ${appState.expenseFilter === 'all' ? 'active' : ''}" onclick="setExpenseFilter('all')">
+                                    همه (${countAll})
+                                </button>
+                                <button class="filter-chip green ${appState.expenseFilter === 'creditor_me' ? 'active' : ''}" onclick="setExpenseFilter('creditor_me')">
+                                    🟢 طلب‌های من (${countCreditorMe})
+                                </button>
+                                <button class="filter-chip red ${appState.expenseFilter === 'debtor_me' ? 'active' : ''}" onclick="setExpenseFilter('debtor_me')">
+                                    🔴 بدهی‌های من (${countDebtorMe})
+                                </button>
+                                <button class="filter-chip green ${appState.expenseFilter === 'group_creditors' ? 'active' : ''}" onclick="setExpenseFilter('group_creditors')">
+                                    👑 خرج‌های طلبکاران
+                                </button>
+                                <button class="filter-chip red ${appState.expenseFilter === 'group_debtors' ? 'active' : ''}" onclick="setExpenseFilter('group_debtors')">
+                                    💸 سهم‌های بدهکاران
+                                </button>
+                                <button class="filter-chip ${appState.expenseFilter === 'settlement' ? 'active' : ''}" onclick="setExpenseFilter('settlement')">
+                                    🤝 تسویه‌ها (${countSettlements})
+                                </button>
+                            </div>
+
+                            <!-- فیلتر پیشرفته بر اساس شخص و نقش بدهکار/طلبکار -->
+                            <div style="display:grid; grid-template-columns:1.3fr 1fr; gap:8px; margin-top:8px; border-top:1px solid rgba(255,255,255,0.06); padding-top:10px;">
+                                <div>
+                                    <label style="font-size:0.74rem; color:var(--text-muted); display:block; margin-bottom:4px;">👤 فیلتر شخص عضو:</label>
+                                    <select id="expenseMemberFilterSelect" class="form-control" style="padding:6px 10px; font-size:0.78rem; height:36px;" onchange="onExpenseMemberFilterChange(this.value)">
+                                        <option value="all">همه اعضای گروه</option>
+                                        ${memberOptionsHtml}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size:0.74rem; color:var(--text-muted); display:block; margin-bottom:4px;">⚖️ نقش شخص:</label>
+                                    <select id="expenseRoleFilterSelect" class="form-control" style="padding:6px 10px; font-size:0.78rem; height:36px;" onchange="onExpenseRoleFilterChange(this.value)">
+                                        <option value="any" ${appState.expenseRoleFilter === 'any' ? 'selected' : ''}>هر دو نقش</option>
+                                        <option value="creditor" ${appState.expenseRoleFilter === 'creditor' ? 'selected' : ''}>فقط طلبکار (واریزکننده)</option>
+                                        <option value="debtor" ${appState.expenseRoleFilter === 'debtor' ? 'selected' : ''}>فقط بدهکار (سهیم در دنگ)</option>
+                                    </select>
+                                </div>
+                            </div>
                         </div>
             `;
 
-            const expenses = currentGroup.expenses || [];
-            if (expenses.length > 0) {
-                expenses.forEach(e => {
-                    const sharesCount = (e.shares && e.shares.length) ? `${e.shares.length} نفر سهیم` : 'سهیم بین اعضا';
+            if (filteredExpenses.length > 0) {
+                filteredExpenses.forEach(e => {
+                    const sharesCount = (e.shares && e.shares.length) ? `${e.shares.length} نفر سهیم/بدهکار` : 'سهیم بین اعضا';
+                    const isPayer = (e.payer_id === myUid);
+                    const myShare = (e.shares || []).find(s => s.user_id === myUid);
+                    
+                    let userRoleBadge = '';
+                    if (!e.is_settlement) {
+                        if (isPayer) {
+                            userRoleBadge = `<span style="background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.35); color:var(--emerald-main); font-size:0.7rem; padding:2px 7px; border-radius:6px; font-weight:700;">🟢 شما طلبکارید</span>`;
+                        } else if (myShare) {
+                            userRoleBadge = `<span style="background:rgba(239,68,68,0.14); border:1px solid rgba(239,68,68,0.35); color:var(--rose-main); font-size:0.7rem; padding:2px 7px; border-radius:6px; font-weight:700;">🔴 دنگ شما: ${formatToman(myShare.share_amount)}</span>`;
+                        }
+                    }
+
                     if (e.is_settlement) {
                         groupHtml += `
                             <div class="item-row" style="background:rgba(16,185,129,0.06); border-color:rgba(16,185,129,0.25);">
-                                <div style="display:flex; flex-direction:column; gap:2px;">
+                                <div style="display:flex; flex-direction:column; gap:3px;">
                                     <div style="font-size:0.94rem; font-weight:800; color:var(--emerald-main);">🟢 ${e.title}</div>
                                     <div style="font-size:0.78rem; color:var(--text-sub);">واریزکننده: <strong>${e.payer_name}</strong> • تسویه حساب بدهی</div>
                                 </div>
@@ -1818,18 +2186,33 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                     } else {
                         groupHtml += `
                             <div class="item-row" style="cursor:pointer;" onclick="openEditExpenseModal(${e.id}, ${currentGroup.id})">
-                                <div style="display:flex; flex-direction:column; gap:2px;">
-                                    <div style="font-size:0.94rem; font-weight:800;">${e.title}</div>
-                                    <div style="font-size:0.78rem; color:var(--text-sub);">پرداخت‌کننده: <strong>${e.payer_name}</strong> • ${sharesCount}</div>
+                                <div style="display:flex; flex-direction:column; gap:4px;">
+                                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                        <span style="font-size:0.95rem; font-weight:800;">${e.title}</span>
+                                        ${userRoleBadge}
+                                    </div>
+                                    <div style="font-size:0.78rem; color:var(--text-sub);">
+                                        پرداخت‌کننده (طلبکار): <strong style="color:#ffffff;">${e.payer_name}</strong> • ${sharesCount}
+                                    </div>
                                 </div>
-                                <div style="display:flex; align-items:center; gap:8px;">
+                                <div style="display:flex; align-items:center; gap:6px;">
                                     <div class="item-price">${formatToman(e.amount)}</div>
+                                    <button class="del-btn" onclick="event.stopPropagation(); repeatExpense(${e.id}, ${currentGroup.id})" style="color:var(--emerald-main); border-color:rgba(16,185,129,0.45); background:rgba(16,185,129,0.1); width:28px; height:28px; font-size:0.8rem;" title="تکرار هزینه">🔁</button>
                                     <button class="del-btn" onclick="event.stopPropagation(); openEditExpenseModal(${e.id}, ${currentGroup.id})" style="color:var(--gold-primary); border-color:var(--gold-primary); background:rgba(217,160,82,0.1); width:28px; height:28px; font-size:0.8rem;" title="ویرایش هزینه">✏️</button>
                                 </div>
                             </div>
                         `;
                     }
                 });
+            } else if (allExpenses.length > 0) {
+                groupHtml += `
+                    <div style="background:var(--bg-inner); border:1px dashed var(--border-glass); border-radius:var(--radius-md); padding:22px 14px; text-align:center; color:var(--text-sub); font-size:0.86rem;">
+                        🔍 هیچ هزینه‌ای با فیلتر بدهکار/طلبکار انتخابی شما یافت نشد!
+                        <div style="margin-top:10px;">
+                            <button class="copy-btn" onclick="resetExpenseFilters()" style="margin:0 auto; padding:6px 14px;">🔄 پاک کردن فیلترها و مشاهده همه</button>
+                        </div>
+                    </div>
+                `;
             } else {
                 groupHtml += `
                     <div style="background:var(--bg-inner); border:1px solid var(--border-glass); border-radius:var(--radius-md); padding:14px; text-align:center; color:var(--text-sub); font-size:0.86rem;">
@@ -1889,14 +2272,144 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             copyText(link, 'لینک دعوت به گروه');
         }
 
-        function prepareExpenseForm() {
+        function computeWeightedSharesJS(amount, weightMap) {
+            const entries = Object.entries(weightMap).filter(([_, w]) => Number(w) > 0);
+            if (entries.length === 0 || amount <= 0) return {};
+            const totalW = entries.reduce((acc, [_, w]) => acc + Number(w), 0);
+            const raw = entries.map(([uid, w]) => [uid, (amount * Number(w)) / totalW]);
+            const floored = {};
+            let sumFloored = 0;
+            raw.forEach(([uid, val]) => {
+                const fl = Math.floor(val);
+                floored[uid] = fl;
+                sumFloored += fl;
+            });
+            let rem = amount - sumFloored;
+            if (rem > 0) {
+                raw.sort((a, b) => (b[1] - Math.floor(b[1])) - (a[1] - Math.floor(a[1])));
+                for (let i = 0; i < rem && i < raw.length; i++) {
+                    floored[raw[i][0]] += 1;
+                }
+            }
+            return floored;
+        }
+
+        function setExpenseSplitMode(mode) {
+            appState.expenseSplitMode = mode;
+            document.getElementById('splitModeEqual').classList.toggle('active', mode === 'equal');
+            document.getElementById('splitModeWeighted').classList.toggle('active', mode === 'weighted');
+            document.getElementById('splitModeCustom').classList.toggle('active', mode === 'custom');
+            renderExpenseMembersList();
+        }
+
+        function adjAddExpWeight(uid, delta) {
+            const cur = Number(appState.expenseWeights[uid] || 0);
+            const nxt = Math.max(0, cur + delta);
+            appState.expenseWeights[uid] = nxt;
+            renderExpenseMembersList();
+        }
+
+        function renderExpenseMembersList(customMap = null) {
+            const groupId = parseInt(document.getElementById('expenseGroupSelect').value);
+            const group = appState.userData?.groups?.find(g => g.id === groupId);
+            if (!group) return;
+
+            const checklist = document.getElementById('expenseMembersChecklist');
+            const mode = appState.expenseSplitMode || 'equal';
+
+            if (mode === 'equal') {
+                checklist.innerHTML = group.members.map(m => {
+                    const checked = customMap ? (customMap[m.id] > 0) : ((appState.expenseWeights[m.id] ?? 1) > 0);
+                    return `
+                        <label class="member-checkbox-label">
+                            <input type="checkbox" class="exp-member-cb" value="${m.id}" ${checked ? 'checked' : ''} onchange="appState.expenseWeights[${m.id}] = this.checked ? 1 : 0; updateSharePreview();">
+                            <span>${m.display_name || m.full_name}</span>
+                        </label>
+                    `;
+                }).join('');
+            } else if (mode === 'weighted') {
+                checklist.innerHTML = group.members.map(m => {
+                    const w = Number(appState.expenseWeights[m.id] ?? 1);
+                    return `
+                        <div style="display:flex; align-items:center; justify-content:space-between; width:100%; background:var(--bg-inner); padding:8px 10px; border-radius:8px; border:1px solid var(--border-glass);">
+                            <span style="font-size:0.84rem; font-weight:700;">${m.display_name || m.full_name}</span>
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <button type="button" class="copy-btn" style="padding:2px 9px;" onclick="adjAddExpWeight(${m.id}, -1)">−</button>
+                                <span style="min-width:28px; text-align:center; font-weight:800; color:${w > 0 ? 'var(--gold-primary)' : 'var(--text-muted)'};">${w}×</span>
+                                <button type="button" class="copy-btn" style="padding:2px 9px;" onclick="adjAddExpWeight(${m.id}, 1)">+</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                const count = group.members.length || 1;
+                let total = parseInt(document.getElementById('expenseAmountInput').value) || 0;
+                if (appState.expenseMode === 'qty') {
+                    total = Math.round((parseFloat(document.getElementById('expenseUnitPriceInput').value) || 0) * (parseFloat(document.getElementById('expenseQuantityInput').value) || 0));
+                }
+                const defVal = total > 0 ? Math.floor(total / count) : 0;
+                checklist.innerHTML = group.members.map(m => {
+                    const val = customMap && customMap[m.id] !== undefined ? customMap[m.id] : defVal;
+                    return `
+                        <div style="display:flex; align-items:center; justify-content:space-between; width:100%; background:var(--bg-inner); padding:6px 10px; border-radius:8px; border:1px solid var(--border-glass); gap:8px;">
+                            <span style="font-size:0.84rem; font-weight:700;">${m.display_name || m.full_name}</span>
+                            <input type="number" class="form-control exp-custom-share-inp" data-uid="${m.id}" value="${val}" style="width:130px; padding:5px 8px; font-size:0.84rem; text-align:left;" oninput="updateSharePreview()">
+                        </div>
+                    `;
+                }).join('');
+            }
+            updateSharePreview();
+        }
+
+        function prepareExpenseForm(preserveCurrent = false) {
             const data = appState.userData;
             if (!data || !data.groups || data.groups.length === 0) return;
 
             const grpSelect = document.getElementById('expenseGroupSelect');
             grpSelect.innerHTML = data.groups.map(g => `<option value="${g.id}" ${g.id === appState.currentGroupId ? 'selected' : ''}>${g.title}</option>`).join('');
             
+            if (!preserveCurrent) {
+                appState.expenseSplitMode = 'equal';
+                document.getElementById('splitModeEqual').classList.add('active');
+                document.getElementById('splitModeWeighted').classList.remove('active');
+                document.getElementById('splitModeCustom').classList.remove('active');
+                onExpenseGroupChange();
+            }
+        }
+
+        function repeatExpense(expId, groupId) {
+            const group = appState.userData?.groups?.find(g => g.id === groupId);
+            const exp = group?.expenses?.find(e => e.id === expId);
+            if (!group || !exp) return;
+
+            appState.currentGroupId = groupId;
+            switchTab('add-expense');
+
+            document.getElementById('expenseGroupSelect').value = groupId;
             onExpenseGroupChange();
+
+            document.getElementById('expenseTitleInput').value = exp.title;
+            setExpenseMode('simple');
+            document.getElementById('expenseAmountInput').value = exp.amount;
+            document.getElementById('expensePayerSelect').value = exp.payer_id;
+
+            const shMap = {};
+            (exp.shares || []).forEach(s => { shMap[s.user_id] = s.share_amount; });
+            const shareVals = Object.values(shMap);
+            const isUnequal = shareVals.length > 1 && new Set(shareVals).size > 1 && Math.max(...shareVals) - Math.min(...shareVals) > 5;
+
+            if (isUnequal) {
+                appState.expenseSplitMode = 'custom';
+                document.getElementById('splitModeEqual').classList.remove('active');
+                document.getElementById('splitModeWeighted').classList.remove('active');
+                document.getElementById('splitModeCustom').classList.add('active');
+                renderExpenseMembersList(shMap);
+            } else {
+                group.members.forEach(m => { appState.expenseWeights[m.id] = (shMap[m.id] > 0) ? 1 : 0; });
+                setExpenseSplitMode('equal');
+                renderExpenseMembersList(shMap);
+            }
+            showToast('🔁 اطلاعات هزینه قبلی بارگذاری شد — بررسی و ثبت کن!');
         }
 
         function onExpenseGroupChange() {
@@ -1911,15 +2424,9 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 </option>
             `).join('');
 
-            const checklist = document.getElementById('expenseMembersChecklist');
-            checklist.innerHTML = group.members.map(m => `
-                <label class="member-checkbox-label">
-                    <input type="checkbox" class="exp-member-cb" value="${m.id}" checked onchange="updateSharePreview()">
-                    <span>${m.display_name || m.full_name}</span>
-                </label>
-            `).join('');
-
-            updateSharePreview();
+            appState.expenseWeights = {};
+            group.members.forEach(m => { appState.expenseWeights[m.id] = 1; });
+            renderExpenseMembersList();
         }
 
         function setExpenseMode(mode) {
@@ -1956,21 +2463,58 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 total = Math.round(unit * qty);
             }
 
-            const cbs = document.querySelectorAll('.exp-member-cb:checked');
-            const count = cbs.length;
-            if (count > 0 && total > 0) {
-                const perShare = Math.round(total / count);
-                document.getElementById('previewPerShare').innerText = formatToman(perShare);
+            const labelEl = document.getElementById('previewPerShareLabel');
+            const valEl = document.getElementById('previewPerShare');
+            const mode = appState.expenseSplitMode || 'equal';
+
+            if (mode === 'equal') {
+                labelEl.innerText = 'سهم هر نفر:';
+                const cbs = document.querySelectorAll('.exp-member-cb:checked');
+                const count = cbs.length;
+                if (count > 0 && total > 0) {
+                    valEl.innerText = formatToman(Math.round(total / count));
+                    valEl.style.color = 'var(--emerald-main)';
+                } else {
+                    valEl.innerText = '۰ تومان';
+                }
+            } else if (mode === 'weighted') {
+                labelEl.innerText = 'سهم ۱ ضریب (۱×):';
+                const totalW = Object.values(appState.expenseWeights || {}).reduce((a, b) => a + Number(b || 0), 0);
+                if (totalW > 0 && total > 0) {
+                    valEl.innerText = formatToman(Math.round(total / totalW));
+                    valEl.style.color = 'var(--emerald-main)';
+                } else {
+                    valEl.innerText = '۰ تومان';
+                }
             } else {
-                document.getElementById('previewPerShare').innerText = '۰ تومان';
+                labelEl.innerText = 'مجموع سهم‌های واردشده:';
+                const inputs = Array.from(document.querySelectorAll('.exp-custom-share-inp'));
+                const sum = inputs.reduce((a, inp) => a + (parseInt(inp.value) || 0), 0);
+                const diff = total - sum;
+                if (diff === 0 && sum > 0) {
+                    valEl.innerText = formatToman(sum) + ' ✅ (تراز)';
+                    valEl.style.color = 'var(--emerald-main)';
+                } else {
+                    valEl.innerText = formatToman(sum) + (diff > 0 ? ` (${formatToman(diff)} کم)` : ` (${formatToman(-diff)} اضافه)`);
+                    valEl.style.color = 'var(--rose-main)';
+                }
             }
         }
 
         function toggleAllExpenseMembers() {
-            const cbs = document.querySelectorAll('.exp-member-cb');
-            const allChecked = Array.from(cbs).every(cb => cb.checked);
-            cbs.forEach(cb => cb.checked = !allChecked);
-            updateSharePreview();
+            const mode = appState.expenseSplitMode || 'equal';
+            if (mode === 'equal') {
+                const cbs = document.querySelectorAll('.exp-member-cb');
+                const allChecked = Array.from(cbs).every(cb => cb.checked);
+                cbs.forEach(cb => {
+                    cb.checked = !allChecked;
+                    appState.expenseWeights[parseInt(cb.value)] = cb.checked ? 1 : 0;
+                });
+                updateSharePreview();
+            } else if (mode === 'weighted') {
+                Object.keys(appState.expenseWeights).forEach(k => appState.expenseWeights[k] = 1);
+                renderExpenseMembersList();
+            }
         }
 
         async function submitNewExpense() {
@@ -1996,24 +2540,46 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 return;
             }
 
-            const selectedMemberIds = Array.from(document.querySelectorAll('.exp-member-cb:checked')).map(cb => parseInt(cb.value));
-            if (selectedMemberIds.length === 0) {
-                showToast('⚠️ حداقل یک نفر باید در دنگ سهیم باشد');
-                return;
+            let shares = {};
+            const mode = appState.expenseSplitMode || 'equal';
+            if (mode === 'equal') {
+                const selectedMemberIds = Array.from(document.querySelectorAll('.exp-member-cb:checked')).map(cb => parseInt(cb.value));
+                if (selectedMemberIds.length === 0) {
+                    showToast('⚠️ حداقل یک نفر باید در دنگ سهیم باشد');
+                    return;
+                }
+                const wMap = {};
+                selectedMemberIds.forEach(uid => wMap[uid] = 1);
+                shares = computeWeightedSharesJS(amount, wMap);
+            } else if (mode === 'weighted') {
+                shares = computeWeightedSharesJS(amount, appState.expenseWeights || {});
+                if (Object.keys(shares).length === 0) {
+                    showToast('⚠️ حداقل یک نفر باید ضریب بیشتر از صفر داشته باشد');
+                    return;
+                }
+            } else {
+                const inputs = Array.from(document.querySelectorAll('.exp-custom-share-inp'));
+                let sum = 0;
+                inputs.forEach(inp => {
+                    const val = parseInt(inp.value) || 0;
+                    if (val > 0) shares[parseInt(inp.dataset.uid)] = val;
+                    sum += val;
+                });
+                if (Object.keys(shares).length === 0) {
+                    showToast('⚠️ حداقل یک نفر باید سهم داشته باشد');
+                    return;
+                }
+                if (Math.abs(sum - amount) > 5) {
+                    showToast('⚠️ جمع مبالغ دلخواه باید با مبلغ کل برابر باشد');
+                    return;
+                }
             }
-
-            const baseShare = Math.floor(amount / selectedMemberIds.length);
-            let rem = amount - (baseShare * selectedMemberIds.length);
-            const shares = {};
-            selectedMemberIds.forEach(uid => {
-                shares[uid] = baseShare + (rem > 0 ? 1 : 0);
-                if (rem > 0) rem--;
-            });
 
             try {
                 const payload = {
                     group_id: groupId,
                     payer_id: payerId,
+                    actor_id: appState.userId || payerId,
                     title: title,
                     amount: amount,
                     shares: shares
@@ -2032,6 +2598,7 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                     document.getElementById('expenseAmountInput').value = '';
                     document.getElementById('expenseUnitPriceInput').value = '';
                     document.getElementById('expenseQuantityInput').value = '';
+                    appState.currentGroupId = groupId;
                     await loadData();
                     switchTab('groups');
                 } else {
@@ -2837,10 +3404,12 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
         function openProfileModal() {
             const data = appState.userData;
             const user = data?.user || {};
+            const prefs = data?.preferences || { daily_quote_enabled: true, notify_expenses: true };
+            const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
             
-            const displayName = user.calling_name || user.full_name || 'کاربر گرامی';
-            const username = user.username ? ('@' + user.username) : 'بدون یوزرنیم تلگرام';
-            const uid = user.id || appState.userId || '-';
+            const displayName = user.calling_name || user.full_name || tgUser?.first_name || 'کاربر گرامی';
+            const username = user.username ? ('@' + user.username) : (tgUser?.username ? ('@' + tgUser.username) : 'بدون یوزرنیم');
+            const uid = user.id || appState.userId || tgUser?.id || '-';
             const cardsCount = (data?.cards || []).length;
             const groupsCount = (data?.groups || []).length;
 
@@ -2849,12 +3418,37 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             document.getElementById('profileModalId').innerText = uid;
             document.getElementById('profileModalCardsCount').innerText = cardsCount + ' کارت فعال';
             document.getElementById('profileModalGroupsCount').innerText = groupsCount + ' گروه دورهمی';
+            document.getElementById('prefQuoteToggle').checked = prefs.daily_quote_enabled !== false;
+            document.getElementById('prefNotifyToggle').checked = prefs.notify_expenses !== false;
 
             const firstLetter = displayName.trim().charAt(0) || '☕';
             document.getElementById('profileAvatarIcon').innerText = firstLetter;
 
             document.getElementById('profileModal').classList.add('active');
             if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+        }
+
+        async function updateUserPreference(field, enabled) {
+            const uid = appState.userId || appState.userData?.user?.id;
+            if (!uid) return;
+            try {
+                const res = await fetch('/api/app/update_preferences', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id: uid, [field]: enabled })
+                });
+                const resData = await res.json();
+                if (resData.success) {
+                    if (appState.userData) {
+                        appState.userData.preferences = resData.preferences;
+                    }
+                    showToast('✅ تنظیمات ذخیره شد');
+                } else {
+                    showToast('خطا در ذخیره تنظیمات');
+                }
+            } catch (e) {
+                showToast('خطای شبکه در ذخیره تنظیمات');
+            }
         }
 
         function closeProfileModal() {
@@ -2867,7 +3461,103 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             }
         }
 
-        // مدیریت مودال ویرایش هزینه و افراد سهیم
+        // مدیریت مودال ویرایش هزینه و افراد سهیم (با پشتیبانی از تقسیم مساوی، ضریبی و دلخواه)
+        function setEditSplitMode(mode) {
+            appState.editSplitMode = mode;
+            document.getElementById('editSplitEqual').classList.toggle('active', mode === 'equal');
+            document.getElementById('editSplitWeighted').classList.toggle('active', mode === 'weighted');
+            document.getElementById('editSplitCustom').classList.toggle('active', mode === 'custom');
+            renderEditMembersList();
+        }
+
+        function adjEditWeight(uid, delta) {
+            const cur = Number(appState.editWeights[uid] || 0);
+            appState.editWeights[uid] = Math.max(0, cur + delta);
+            renderEditMembersList();
+        }
+
+        function renderEditMembersList(customMap = null) {
+            const expId = parseInt(document.getElementById('editExpId').value);
+            const groupId = parseInt(document.getElementById('editExpGroupId').value);
+            const group = appState.userData?.groups?.find(g => g.id === groupId);
+            const exp = group?.expenses?.find(e => e.id === expId);
+            if (!group) return;
+
+            const container = document.getElementById('editExpMembersList');
+            const mode = appState.editSplitMode || 'equal';
+            const shMap = {};
+            (exp?.shares || []).forEach(s => { shMap[s.user_id] = s.share_amount; });
+
+            if (mode === 'equal') {
+                container.innerHTML = (group.members || []).map(m => {
+                    const isChecked = (appState.editWeights[m.id] ?? 0) > 0;
+                    const mName = m.display_name || m.nickname || m.calling_name || m.full_name || 'عضو';
+                    return `
+                        <label class="member-checkbox-label" style="font-size:0.8rem; padding:6px 10px;">
+                            <input type="checkbox" class="edit-exp-member-cb" value="${m.id}" ${isChecked ? 'checked' : ''} onchange="appState.editWeights[${m.id}] = this.checked ? 1 : 0; updateEditSharePreview();">
+                            <span>${mName}</span>
+                        </label>
+                    `;
+                }).join('');
+            } else if (mode === 'weighted') {
+                container.innerHTML = (group.members || []).map(m => {
+                    const w = Number(appState.editWeights[m.id] ?? 0);
+                    const mName = m.display_name || m.nickname || m.calling_name || m.full_name || 'عضو';
+                    return `
+                        <div style="display:flex; align-items:center; justify-content:space-between; width:100%; background:rgba(255,255,255,0.03); padding:6px 8px; border-radius:6px; border:1px solid var(--border-glass);">
+                            <span style="font-size:0.8rem; font-weight:700;">${mName}</span>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <button type="button" class="copy-btn" style="padding:1px 8px;" onclick="adjEditWeight(${m.id}, -1)">−</button>
+                                <span style="min-width:24px; text-align:center; font-weight:800; color:${w > 0 ? 'var(--gold-primary)' : 'var(--text-muted)'};">${w}×</span>
+                                <button type="button" class="copy-btn" style="padding:1px 8px;" onclick="adjEditWeight(${m.id}, 1)">+</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                const amt = parseInt(document.getElementById('editExpAmountInput').value) || 0;
+                const activeCnt = (group.members || []).length || 1;
+                container.innerHTML = (group.members || []).map(m => {
+                    const mName = m.display_name || m.nickname || m.calling_name || m.full_name || 'عضو';
+                    const val = (customMap && customMap[m.id] !== undefined) ? customMap[m.id] : (shMap[m.id] !== undefined ? shMap[m.id] : Math.floor(amt / activeCnt));
+                    return `
+                        <div style="display:flex; align-items:center; justify-content:space-between; width:100%; background:rgba(255,255,255,0.03); padding:5px 8px; border-radius:6px; border:1px solid var(--border-glass); gap:6px;">
+                            <span style="font-size:0.8rem; font-weight:700;">${mName}</span>
+                            <input type="number" class="form-control edit-custom-share-inp" data-uid="${m.id}" value="${val}" style="width:120px; padding:4px 8px; font-size:0.8rem; text-align:left;" oninput="updateEditSharePreview()">
+                        </div>
+                    `;
+                }).join('');
+            }
+            updateEditSharePreview();
+        }
+
+        function updateEditSharePreview() {
+            const statusEl = document.getElementById('editShareStatusPreview');
+            if (!statusEl) return;
+            const amt = parseInt(document.getElementById('editExpAmountInput').value) || 0;
+            const mode = appState.editSplitMode || 'equal';
+            if (mode === 'equal') {
+                const cnt = document.querySelectorAll('.edit-exp-member-cb:checked').length;
+                statusEl.innerText = (cnt > 0 && amt > 0) ? `سهم هر نفر: ${formatToman(Math.round(amt / cnt))}` : '';
+                statusEl.style.color = 'var(--emerald-main)';
+            } else if (mode === 'weighted') {
+                const totW = Object.values(appState.editWeights || {}).reduce((a, b) => a + Number(b || 0), 0);
+                statusEl.innerText = (totW > 0 && amt > 0) ? `سهم ۱ ضریب: ${formatToman(Math.round(amt / totW))}` : 'ضریب اعضا را مشخص کنید';
+                statusEl.style.color = 'var(--emerald-main)';
+            } else {
+                const inputs = Array.from(document.querySelectorAll('.edit-custom-share-inp'));
+                const sum = inputs.reduce((a, i) => a + (parseInt(i.value) || 0), 0);
+                const diff = amt - sum;
+                if (diff === 0 && sum > 0) {
+                    statusEl.innerText = `مجموع سهم‌ها: ${formatToman(sum)} ✅ (تراز)`;
+                    statusEl.style.color = 'var(--emerald-main)';
+                } else {
+                    statusEl.innerText = `مجموع: ${formatToman(sum)} ` + (diff > 0 ? `(${formatToman(diff)} کم)` : `(${formatToman(-diff)} اضافه)`);
+                    statusEl.style.color = 'var(--rose-main)';
+                }
+            }
+        }
+
         function openEditExpenseModal(expId, groupId) {
             const group = appState.userData?.groups?.find(g => g.id === groupId);
             const exp = group?.expenses?.find(e => e.id === expId);
@@ -2875,7 +3565,7 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
 
             document.getElementById('editExpId').value = expId;
             document.getElementById('editExpGroupId').value = groupId;
-            document.getElementById('editExpTitleDisplay').innerText = exp.title;
+            document.getElementById('editExpTitleInput').value = exp.title;
             document.getElementById('editExpAmountInput').value = exp.amount;
 
             // تنظیم لیست پرداخت‌کننده‌ها
@@ -2887,19 +3577,30 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             });
             document.getElementById('editExpPayerSelect').innerHTML = pyrHtml;
 
-            const shareUids = new Set((exp.shares || []).map(s => s.user_id));
-            let mHtml = '';
+            const shMap = {};
+            (exp.shares || []).forEach(s => { shMap[s.user_id] = s.share_amount; });
+            const shareVals = Object.values(shMap);
+            const isUnequal = shareVals.length > 1 && new Set(shareVals).size > 1 && Math.max(...shareVals) - Math.min(...shareVals) > 5;
+
+            appState.editWeights = {};
             (group.members || []).forEach(m => {
-                const isChecked = shareUids.has(m.id) || shareUids.size === 0;
-                const mName = m.display_name || m.nickname || m.calling_name || m.full_name || 'عضو';
-                mHtml += `
-                    <label class="member-checkbox-label" style="font-size:0.8rem; padding:6px 10px;">
-                        <input type="checkbox" class="edit-exp-member-cb" value="${m.id}" ${isChecked ? 'checked' : ''}>
-                        <span>${mName}</span>
-                    </label>
-                `;
+                appState.editWeights[m.id] = (shMap[m.id] > 0 || shareVals.length === 0) ? 1 : 0;
             });
-            document.getElementById('editExpMembersList').innerHTML = mHtml;
+
+            if (isUnequal) {
+                appState.editSplitMode = 'custom';
+                document.getElementById('editSplitEqual').classList.remove('active');
+                document.getElementById('editSplitWeighted').classList.remove('active');
+                document.getElementById('editSplitCustom').classList.add('active');
+                renderEditMembersList(shMap);
+            } else {
+                appState.editSplitMode = 'equal';
+                document.getElementById('editSplitEqual').classList.add('active');
+                document.getElementById('editSplitWeighted').classList.remove('active');
+                document.getElementById('editSplitCustom').classList.remove('active');
+                renderEditMembersList();
+            }
+
             document.getElementById('editExpenseModal').classList.add('active');
             if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
         }
@@ -2909,44 +3610,90 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
         }
 
         function toggleAllEditExpMembers() {
-            const cbs = document.querySelectorAll('.edit-exp-member-cb');
-            const allChecked = Array.from(cbs).every(cb => cb.checked);
-            cbs.forEach(cb => cb.checked = !allChecked);
+            const mode = appState.editSplitMode || 'equal';
+            if (mode === 'equal') {
+                const cbs = document.querySelectorAll('.edit-exp-member-cb');
+                const allChecked = Array.from(cbs).every(cb => cb.checked);
+                cbs.forEach(cb => {
+                    cb.checked = !allChecked;
+                    appState.editWeights[parseInt(cb.value)] = cb.checked ? 1 : 0;
+                });
+                updateEditSharePreview();
+            } else if (mode === 'weighted') {
+                Object.keys(appState.editWeights).forEach(k => appState.editWeights[k] = 1);
+                renderEditMembersList();
+            }
         }
 
         async function submitEditExpense() {
             const expId = parseInt(document.getElementById('editExpId').value);
             const groupId = parseInt(document.getElementById('editExpGroupId').value);
+            const title = document.getElementById('editExpTitleInput').value.trim();
             const amount = parseInt(document.getElementById('editExpAmountInput').value) || 0;
             const payerId = parseInt(document.getElementById('editExpPayerSelect').value) || null;
-            const checked = Array.from(document.querySelectorAll('.edit-exp-member-cb:checked'));
 
+            if (!title) {
+                showToast('⚠️ عنوان هزینه نمی‌تواند خالی باشد');
+                return;
+            }
             if (amount <= 0) {
                 showToast('⚠️ مبلغ هزینه باید بیشتر از صفر باشد');
                 return;
             }
-            if (checked.length === 0) {
-                showToast('⚠️ حداقل باید یک نفر در این هزینه سهیم باشد');
-                return;
-            }
 
-            const participantIds = checked.map(cb => parseInt(cb.value));
+            const mode = appState.editSplitMode || 'equal';
+            let payload = {
+                expense_id: expId,
+                group_id: groupId,
+                title: title,
+                amount: amount,
+                payer_id: payerId,
+                actor_id: appState.userId || payerId
+            };
+
+            if (mode === 'equal') {
+                const checked = Array.from(document.querySelectorAll('.edit-exp-member-cb:checked'));
+                if (checked.length === 0) {
+                    showToast('⚠️ حداقل باید یک نفر در این هزینه سهیم باشد');
+                    return;
+                }
+                payload.participant_ids = checked.map(cb => parseInt(cb.value));
+            } else if (mode === 'weighted') {
+                const shares = computeWeightedSharesJS(amount, appState.editWeights || {});
+                if (Object.keys(shares).length === 0) {
+                    showToast('⚠️ حداقل یک نفر باید ضریب داشته باشد');
+                    return;
+                }
+                payload.shares = shares;
+            } else {
+                const inputs = Array.from(document.querySelectorAll('.edit-custom-share-inp'));
+                const shares = {};
+                let sum = 0;
+                inputs.forEach(i => {
+                    const val = parseInt(i.value) || 0;
+                    if (val > 0) shares[parseInt(i.dataset.uid)] = val;
+                    sum += val;
+                });
+                if (Object.keys(shares).length === 0) {
+                    showToast('⚠️ حداقل یک نفر باید سهم داشته باشد');
+                    return;
+                }
+                if (Math.abs(sum - amount) > 5) {
+                    showToast('⚠️ جمع مبالغ دلخواه باید با مبلغ کل برابر باشد');
+                    return;
+                }
+                payload.shares = shares;
+            }
 
             try {
                 const res = await fetch('/api/app/edit_expense', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        expense_id: expId,
-                        group_id: groupId,
-                        amount: amount,
-                        payer_id: payerId,
-                        participant_ids: participantIds
-                    })
+                    body: JSON.stringify(payload)
                 });
                 const resData = await res.json();
                 if (resData.success) {
-                    showToast('✅ هزینه و افراد سهیم با موفقیت به‌روزرسانی شدند 🌸');
+                    showToast('✅ هزینه با موفقیت به‌روزرسانی شد 🌸');
                     closeEditExpenseModal();
                     await loadData();
                     renderGroupsTab();
@@ -2966,7 +3713,7 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 const res = await fetch('/api/app/delete_expense', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ expense_id: expId, group_id: groupId })
+                    body: JSON.stringify({ expense_id: expId, group_id: groupId, actor_id: appState.userId || 0 })
                 });
                 const resData = await res.json();
                 if (resData.success) {
@@ -3122,20 +3869,45 @@ async def api_user_data_handler(request: web.Request) -> web.Response:
         user_id_param = request.query.get("user_id")
         user_id = int(user_id_param) if user_id_param and user_id_param.isdigit() else None
 
+        # بررسی هدر سفارشی
+        if not user_id:
+            hdr_uid = request.headers.get("X-User-Id")
+            if hdr_uid and hdr_uid.isdigit():
+                user_id = int(hdr_uid)
+
+        # بررسی داده‌های احراز هویت تلگرام
+        if not user_id:
+            init_data = request.headers.get("X-Telegram-Init-Data") or request.query.get("init_data")
+            if init_data:
+                try:
+                    import urllib.parse, json
+                    parsed_qs = urllib.parse.parse_qs(init_data)
+                    if "user" in parsed_qs:
+                        u_data = json.loads(parsed_qs["user"][0])
+                        if "id" in u_data:
+                            user_id = int(u_data["id"])
+                except Exception:
+                    pass
+
+        if not user_id:
+            # در صورتی که هیچ شناسه‌ای ارسال نشده باشد، نباید اکانت کاربر دیگری تصادفی لود شود!
+            return web.json_response({
+                "user": None,
+                "error": "شناسه کاربر نامشخص است. لطفاً مینی‌اپ را از طریق ربات تلگرام باز کنید.",
+                "cards": [],
+                "groups": [],
+                "overall_stats": {"total_creditor": 0, "total_debtor": 0, "net_total": 0},
+                "custom_foods": []
+            }, headers={"Access-Control-Allow-Origin": "*"})
+
+        await db.ensure_user_exists(user_id)
+
         async with aiosqlite.connect(DB_PATH) as conn:
             conn.row_factory = aiosqlite.Row
-            if not user_id:
-                async with conn.execute("SELECT id FROM users ORDER BY id ASC LIMIT 1") as cur:
-                    row = await cur.fetchone()
-                    if row:
-                        user_id = row[0]
-                    else:
-                        user_id = 1
-
             # اطلاعات پروفایل کاربر
             async with conn.execute("SELECT id, full_name, calling_name, username, card_number, bank_name FROM users WHERE id = ?", (user_id,)) as cur:
                 user_row = await cur.fetchone()
-                user = dict(user_row) if user_row else {"id": user_id, "full_name": "کاربر مهمان", "calling_name": "کاربر گرامی"}
+                user = dict(user_row) if user_row else {"id": user_id, "full_name": "کاربر گرامی", "calling_name": "کاربر گرامی"}
 
         # کارت‌های بانکی کاربر
         cards = await db.get_user_cards(user_id)
@@ -3201,9 +3973,11 @@ async def api_user_data_handler(request: web.Request) -> web.Response:
         import random
         daily_quote = random.choice(CAFE_MOTIVATIONAL_QUOTES)
         custom_foods = await db.get_custom_foods()
+        preferences = await db.get_user_preferences(user_id)
 
         data = {
             "user": user,
+            "preferences": preferences,
             "cards": cards,
             "groups": groups_payload,
             "custom_foods": custom_foods,
@@ -3214,18 +3988,25 @@ async def api_user_data_handler(request: web.Request) -> web.Response:
             },
             "daily_quote": daily_quote
         }
-        return web.json_response(data, headers={"Access-Control-Allow-Origin": "*"})
+        resp_headers = {
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0"
+        }
+        return web.json_response(data, headers=resp_headers)
     except Exception as e:
         logger.error(f"api_user_data_handler error: {e}", exc_info=True)
         return web.json_response({"error": str(e)}, status=500, headers={"Access-Control-Allow-Origin": "*"})
 
 
 async def api_add_expense_handler(request: web.Request) -> web.Response:
-    """ثبت مستقیم هزینه از طریق مینی‌اپ"""
+    """ثبت مستقیم هزینه از طریق مینی‌اپ همراه با اعلان زنده به اعضای درگیر"""
     try:
         body = await request.json()
         group_id = int(body["group_id"])
         payer_id = int(body["payer_id"])
+        actor_id = int(body.get("actor_id") or payer_id)
         title = str(body["title"]).strip()
         amount = int(body["amount"])
         raw_shares = body["shares"]
@@ -3235,6 +4016,8 @@ async def api_add_expense_handler(request: web.Request) -> web.Response:
             return web.json_response({"success": False, "error": "ورودی نامعتبر"}, status=400, headers={"Access-Control-Allow-Origin": "*"})
 
         exp_id = await db.add_expense(group_id, payer_id, title, amount, shares)
+        from notifications import notify_expense_event
+        await notify_expense_event("added", group_id, actor_id, title, amount, payer_id, shares)
         return web.json_response({"success": True, "expense_id": exp_id}, headers={"Access-Control-Allow-Origin": "*"})
     except Exception as e:
         logger.error(f"api_add_expense_handler error: {e}", exc_info=True)
@@ -3463,27 +4246,49 @@ async def api_notify_shopping_purchase_handler(request: web.Request) -> web.Resp
 
 
 async def api_edit_expense_handler(request: web.Request) -> web.Response:
-    """ویرایش مبلغ، افراد سهیم و پرداخت‌کننده در هزینه از طریق مینی‌اپ"""
+    """ویرایش کامل هزینه (عنوان، مبلغ، پرداخت‌کننده و سهم‌های مساوی/ضریبی/دلخواه) از طریق مینی‌اپ"""
     try:
         body = await request.json()
         expense_id = int(body["expense_id"])
         group_id = int(body["group_id"])
+        title = str(body["title"]).strip() if body.get("title") else None
         amount = int(body.get("amount", 0)) if body.get("amount") else None
         payer_id = int(body["payer_id"]) if body.get("payer_id") else None
+        raw_shares = body.get("shares")
         participant_ids = [int(x) for x in body.get("participant_ids", []) if str(x).isdigit()]
 
-        if not participant_ids:
+        if raw_shares and isinstance(raw_shares, dict):
+            shares_dict = {int(k): int(v) for k, v in raw_shares.items()}
+            success, err = await db.update_expense_full(
+                expense_id,
+                group_id,
+                new_title=title,
+                new_amount=amount,
+                new_payer_id=payer_id,
+                new_shares=shares_dict,
+            )
+        elif participant_ids:
+            success, err = await db.update_expense_participants(
+                expense_id,
+                group_id,
+                participant_ids,
+                new_amount=amount,
+                new_payer_id=payer_id,
+            )
+            if success and title:
+                await db.update_expense_full(expense_id, group_id, new_title=title)
+        else:
             return web.json_response({"success": False, "error": "حداقل یک نفر باید در دنگ سهیم باشد"}, status=400, headers={"Access-Control-Allow-Origin": "*"})
 
-        success, err = await db.update_expense_participants(
-            expense_id, 
-            group_id, 
-            participant_ids, 
-            new_amount=amount, 
-            new_payer_id=payer_id
-        )
         if not success:
             return web.json_response({"success": False, "error": err or "خطا در ویرایش هزینه"}, status=400, headers={"Access-Control-Allow-Origin": "*"})
+
+        updated_exp = await db.get_expense_by_id(expense_id, group_id)
+        if updated_exp:
+            actor_id = int(body.get("actor_id") or payer_id or updated_exp["payer_id"])
+            sh_map = {s["user_id"]: s["share_amount"] for s in updated_exp.get("shares", [])}
+            from notifications import notify_expense_event
+            await notify_expense_event("updated", group_id, actor_id, updated_exp["title"], updated_exp["amount"], updated_exp["payer_id"], sh_map)
 
         return web.json_response({"success": True}, headers={"Access-Control-Allow-Origin": "*"})
     except Exception as e:
@@ -3492,16 +4297,38 @@ async def api_edit_expense_handler(request: web.Request) -> web.Response:
 
 
 async def api_delete_expense_handler(request: web.Request) -> web.Response:
-    """حذف هزینه از طریق مینی‌اپ"""
+    """حذف هزینه از طریق مینی‌اپ همراه با اعلان به اعضا"""
     try:
         body = await request.json()
         expense_id = int(body["expense_id"])
         group_id = int(body["group_id"])
+        actor_id = int(body.get("actor_id") or 0)
 
+        exp_snapshot = await db.get_expense_by_id(expense_id, group_id)
         success = await db.delete_expense(expense_id, group_id)
+        if success and exp_snapshot:
+            sh_map = {s["user_id"]: s["share_amount"] for s in exp_snapshot.get("shares", [])}
+            from notifications import notify_expense_event
+            await notify_expense_event("deleted", group_id, actor_id, exp_snapshot["title"], exp_snapshot["amount"], exp_snapshot["payer_id"], sh_map)
         return web.json_response({"success": bool(success)}, headers={"Access-Control-Allow-Origin": "*"})
     except Exception as e:
         logger.error(f"api_delete_expense_handler error: {e}", exc_info=True)
+        return web.json_response({"success": False, "error": str(e)}, status=500, headers={"Access-Control-Allow-Origin": "*"})
+
+
+async def api_update_preferences_handler(request: web.Request) -> web.Response:
+    """به‌روزرسانی تنظیمات شخصی کاربر (پیام صبحگاهی و اعلان هزینه) از مینی‌اپ"""
+    try:
+        body = await request.json()
+        user_id = int(body["user_id"])
+        if "daily_quote_enabled" in body:
+            await db.set_user_preference(user_id, "daily_quote_enabled", bool(body["daily_quote_enabled"]))
+        if "notify_expenses" in body:
+            await db.set_user_preference(user_id, "notify_expenses", bool(body["notify_expenses"]))
+        prefs = await db.get_user_preferences(user_id)
+        return web.json_response({"success": True, "preferences": prefs}, headers={"Access-Control-Allow-Origin": "*"})
+    except Exception as e:
+        logger.error(f"api_update_preferences_handler error: {e}", exc_info=True)
         return web.json_response({"success": False, "error": str(e)}, status=500, headers={"Access-Control-Allow-Origin": "*"})
 
 
@@ -3623,3 +4450,4 @@ def setup_webapp_routes(app: web.Application):
     app.router.add_post("/api/app/settle_member", api_settle_member_handler)
     app.router.add_post("/api/app/settle_group", api_settle_group_handler)
     app.router.add_post("/api/app/notify_payment", api_notify_payment_handler)
+    app.router.add_post("/api/app/update_preferences", api_update_preferences_handler)

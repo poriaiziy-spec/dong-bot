@@ -306,3 +306,132 @@ def parse_bulk_shopping_text(raw_text: str | None) -> list[dict]:
 
     return items
 
+
+def compute_weighted_shares(amount: int, weights: dict[int, float | int]) -> dict[int, int]:
+    """
+    تسهیم دقیق مبلغ کل بین اعضا بر اساس ضریب یا وزن سهم هر نفر.
+    تضمین می‌کند مجموع سهم‌ها دقیقاً برابر با amount باشد.
+    """
+    valid = {int(uid): float(w) for uid, w in weights.items() if float(w) > 0}
+    if not valid or amount <= 0:
+        return {}
+
+    total_weight = sum(valid.values())
+    raw_shares = {uid: (amount * w) / total_weight for uid, w in valid.items()}
+    floored = {uid: int(val) for uid, val in raw_shares.items()}
+    remainder = amount - sum(floored.values())
+
+    if remainder > 0:
+        # توزیع باقیمانده رندینگ به ترتیب بیشترین بخش اعشاری
+        order = sorted(valid.keys(), key=lambda uid: (raw_shares[uid] - floored[uid]), reverse=True)
+        for uid in order[:remainder]:
+            floored[uid] += 1
+
+    return floored
+
+
+def _normalize_digits(text: str) -> str:
+    res = str(text)
+    for i, char in enumerate(PERSIAN_DIGITS):
+        res = res.replace(char, str(i))
+    for i, char in enumerate(ARABIC_DIGITS):
+        res = res.replace(char, str(i))
+    return res
+
+
+def parse_quick_expense_text(text: str | None) -> dict | None:
+    """
+    تشخیص هوشمند ثبت سریع هزینه از پیام متنی عادی کاربر.
+    مثال‌های پشتیبانی‌شده:
+    - «شام ۳۵۰ هزار» / «پیتزا 450000» / «بنزین 250k»
+    - «350 هزار پیتزا»
+    - «۴ تا نوشابه ۳۵ هزار» / «نوشابه ۴ تا ۳۵ هزار» / «نوشابه 35000 * 4»
+    """
+    if not text or not isinstance(text, str):
+        return None
+
+    raw = text.strip()
+    if not raw or raw.startswith("/") or "\n" in raw or len(raw) > 100:
+        return None
+
+    norm = _normalize_digits(raw)
+    # جلوگیری از اشتباه گرفتن شماره کارت ۱۶ رقمی با هزینه
+    digits_only = re.sub(r"\D", "", norm)
+    if len(digits_only) == 16:
+        return None
+
+    cancel_words = {"لغو", "انصراف", "کنسل", "cancel", "بازگشت", "منو"}
+    if norm.lower() in cancel_words:
+        return None
+
+    def _clean_title(t: str) -> str | None:
+        t = re.sub(r"^(?:بابت|خرج|خرید|هزینه)\s+", "", t.strip())
+        t = re.sub(r"\s+(?:بابت|به مبلغ|مبلغ)$", "", t).strip()
+        if len(t) < 2 or len(t) > 60:
+            return None
+        # باید حداقل دو حرف معنادار داشته باشد
+        if len(re.findall(r"[\u0600-\u06FFa-zA-Z]", t)) < 2:
+            return None
+        # عنوان نباید تماماً عدد باشد
+        if re.fullmatch(r"[\d\s\.,]+", t):
+            return None
+        return t
+
+    # ۱. الگوی تعداد + واحد + عنوان + قیمت (مثلاً: «4 تا نوشابه 35 هزار»)
+    m_qty_lead = re.match(
+        r"^(\d+(?:[\.\٫/]\d+)?)\s*(?:تا|عدد|دونه)\s+(.+?)\s+(\d+(?:[,\.\٫/]\d+)?\s*(?:k|m|هزار|میلیون)?(?:\s*(?:تومان|تومن|ریال))?)\s*$",
+        norm,
+        flags=re.IGNORECASE
+    )
+    if m_qty_lead:
+        q = parse_quantity(m_qty_lead.group(1))
+        title = _clean_title(m_qty_lead.group(2))
+        unit_p = clean_amount_input(m_qty_lead.group(3))
+        if q and unit_p and title:
+            total = int(round(q * unit_p))
+            if total >= 1000:
+                return {"title": title, "amount": total, "detail": {"unit_price": unit_p, "quantity": q, "total": total}}
+
+    # ۲. الگوی عنوان + عبارت ضربی در انتها (مثلاً: «نوشابه 4 تا 35 هزار» یا «نوشابه 35000 * 4»)
+    m_mul_trail = re.match(
+        r"^(.+?)\s+(\d+(?:[,\.\٫/]\d+)?\s*(?:k|m|هزار|میلیون)?\s*(?:[\*×x]|ضربدر|ضرب\s+در|تا|عدد|دونه)\s*\d+(?:[,\.\٫/]\d+)?\s*(?:k|m|هزار|میلیون)?(?:\s*(?:تومان|تومن|ریال))?)\s*$",
+        norm,
+        flags=re.IGNORECASE
+    )
+    if m_mul_trail:
+        title = _clean_title(m_mul_trail.group(1))
+        total, detail = parse_amount_or_quantity_expression(m_mul_trail.group(2))
+        if title and total and total >= 1000:
+            return {"title": title, "amount": total, "detail": detail}
+
+    # ۳. الگوی عنوان + مبلغ در انتها (مثلاً: «شام 350 هزار تومان» یا «بنزین 250k»)
+    m_trail = re.match(
+        r"^(.+?)\s+(\d+(?:[,\.\٫/]\d+)?\s*(?:k|m|هزار|میلیون)?(?:\s*(?:تومان|تومن|ریال))?)\s*$",
+        norm,
+        flags=re.IGNORECASE
+    )
+    if m_trail:
+        title = _clean_title(m_trail.group(1))
+        amt_str = m_trail.group(2)
+        amt = clean_amount_input(amt_str)
+        has_explicit_unit = bool(re.search(r"(k|m|هزار|میلیون|تومان|تومن)", amt_str, re.IGNORECASE))
+        if title and amt and (amt >= 1000 or (has_explicit_unit and amt >= 100)):
+            return {"title": title, "amount": amt, "detail": None}
+
+    # ۴. الگوی مبلغ در ابتدا + عنوان (مثلاً: «350 هزار پیتزا»)
+    m_lead = re.match(
+        r"^(\d+(?:[,\.\٫/]\d+)?\s*(?:k|m|هزار|میلیون)?(?:\s*(?:تومان|تومن|ریال))?)\s+(.+)$",
+        norm,
+        flags=re.IGNORECASE
+    )
+    if m_lead:
+        amt_str = m_lead.group(1)
+        title = _clean_title(m_lead.group(2))
+        amt = clean_amount_input(amt_str)
+        has_explicit_unit = bool(re.search(r"(k|m|هزار|میلیون|تومان|تومن)", amt_str, re.IGNORECASE))
+        if title and amt and (amt >= 1000 or (has_explicit_unit and amt >= 100)):
+            return {"title": title, "amount": amt, "detail": None}
+
+    return None
+
+

@@ -146,10 +146,10 @@ async def finish_group_creation(msg_target: Message, user, title: str, state: FS
         "💡 <i>عزیز دلم، از داخل منوی گروه، دکمه «💌 کارت دعوت اعضا» رو بزن تا برات کارت شیک آماده کنم و بفرستی برای دوستات!</i>"
     )
     if hasattr(msg_target, "edit_text") and msg_target.from_user.is_bot:
-        await msg_target.edit_text(text, parse_mode="HTML", reply_markup=kb.group_dashboard_keyboard(group_id, is_creator=True))
+        await msg_target.edit_text(text, parse_mode="HTML", reply_markup=kb.group_dashboard_keyboard(group_id, is_creator=True, user_id=user.id))
         await db.cleanup_chat_history(bot, user.id, keep_message_id=msg_target.message_id)
     else:
-        sent = await msg_target.answer(text, parse_mode="HTML", reply_markup=kb.group_dashboard_keyboard(group_id, is_creator=True))
+        sent = await msg_target.answer(text, parse_mode="HTML", reply_markup=kb.group_dashboard_keyboard(group_id, is_creator=True, user_id=user.id))
         await db.record_chat_message(user.id, sent.message_id)
 
 
@@ -163,7 +163,7 @@ async def handle_view_group(callback: CallbackQuery, state: FSMContext):
     
     group = await db.get_group_by_id(group_id)
     if not group:
-        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard())
+        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard(callback.from_user.id))
         return
         
     members = await db.get_group_members(group_id)
@@ -193,7 +193,7 @@ async def handle_view_group(callback: CallbackQuery, state: FSMContext):
     await callback.message.edit_text(
         text,
         parse_mode="HTML",
-        reply_markup=kb.group_dashboard_keyboard(group_id, is_creator=is_creator)
+        reply_markup=kb.group_dashboard_keyboard(group_id, is_creator=is_creator, user_id=callback.from_user.id)
     )
 
 
@@ -205,7 +205,7 @@ async def handle_section_expenses(callback: CallbackQuery, state: FSMContext = N
     group_id = int(callback.data.split(":")[2])
     group = await db.get_group_by_id(group_id)
     if not group:
-        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard())
+        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard(callback.from_user.id))
         return
 
     active_expenses = await db.get_active_expenses(group_id)
@@ -234,7 +234,7 @@ async def handle_section_settle(callback: CallbackQuery, state: FSMContext = Non
     group_id = int(callback.data.split(":")[2])
     group = await db.get_group_by_id(group_id)
     if not group:
-        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard())
+        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard(callback.from_user.id))
         return
 
     members = await db.get_group_members(group_id)
@@ -272,7 +272,7 @@ async def handle_section_settings(callback: CallbackQuery, state: FSMContext = N
     group_id = int(callback.data.split(":")[2])
     group = await db.get_group_by_id(group_id)
     if not group:
-        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard())
+        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard(callback.from_user.id))
         return
 
     is_creator = (group["created_by"] == callback.from_user.id)
@@ -360,6 +360,7 @@ async def handle_kick_confirm(callback: CallbackQuery):
                 balance_warning = f"\n\n💰 <b>توجه:</b> این عضو <b>{format_amount(net)} طلبکار</b> است و هنوز حسابش تسویه نشده!"
             else:
                 balance_warning = f"\n\n💰 <b>توجه:</b> این عضو <b>{format_amount(-net)} بدهکار</b> است و هنوز حسابش تسویه نشده!"
+            balance_warning += "\n🔒 <i>در صورت حذف، بدهی/طلب این عضو مستقیماً با فرد طرف‌حساب قفل شده و در فرمول تسویه هرگز جابه‌جا نمی‌شود.</i>"
     
     text = (
         f"⚠️ <b>بررسی حذف عضو، {safe(calling_name)} جانم:</b>\n\n"

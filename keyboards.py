@@ -1,32 +1,86 @@
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 from config import WEB_APP_URL
 
-def main_menu_keyboard() -> InlineKeyboardMarkup:
-    """منوی اصلی ربات به همراه دکمه ورود به مینی‌اپ"""
+def main_menu_keyboard(user_id: int | None = None) -> InlineKeyboardMarkup:
+    """منوی اصلی ربات به همراه دکمه ورود به مینی‌اپ و ثبت سریع هزینه"""
+    app_url = f"{WEB_APP_URL}/app"
+    if user_id:
+        app_url += f"?user_id={user_id}"
     keyboard = [
         [
-            InlineKeyboardButton(text="📱 مینی‌اپ کافه دنگ ☕✨", web_app=WebAppInfo(url=f"{WEB_APP_URL}/app"))
+            InlineKeyboardButton(text="📱 مینی‌اپ کافه دنگ ☕✨", web_app=WebAppInfo(url=app_url))
         ],
         [
-            InlineKeyboardButton(text="➕ ایجاد گروه دنگ جدید", callback_data="nav:new_group"),
+            InlineKeyboardButton(text="⚡ ثبت سریع هزینه", callback_data="nav:quick_add"),
             InlineKeyboardButton(text="👥 گروه‌های من", callback_data="nav:my_groups")
         ],
         [
-            InlineKeyboardButton(text="💳 شماره کارت بانکی من", callback_data="nav:my_card"),
-            InlineKeyboardButton(text="👤 نام من در ربات", callback_data="name:edit")
+            InlineKeyboardButton(text="➕ ایجاد گروه دنگ جدید", callback_data="nav:new_group"),
+            InlineKeyboardButton(text="💳 شماره کارت بانکی من", callback_data="nav:my_card")
         ],
         [
+            InlineKeyboardButton(text="⚙️ تنظیمات و نام من", callback_data="nav:settings"),
             InlineKeyboardButton(text="ℹ️ راهنمای استفاده", callback_data="nav:help")
         ]
     ]
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
-def miniapp_keyboard(group_id: int | None = None) -> InlineKeyboardMarkup:
+def user_settings_keyboard(prefs: dict) -> InlineKeyboardMarkup:
+    """منوی تنظیمات شخصی کاربر (پیام صبحگاهی، اعلان هزینه و ویرایش نام)"""
+    quote_on = prefs.get("daily_quote_enabled", True)
+    exp_on = prefs.get("notify_expenses", True)
+    q_label = "☀️ پیام انگیزشی ۹ صبح: روشن ✅" if quote_on else "☀️ پیام انگیزشی ۹ صبح: خاموش 🔕"
+    e_label = "🔔 اعلان ثبت/تغییر هزینه: روشن ✅" if exp_on else "🔔 اعلان ثبت/تغییر هزینه: خاموش 🔕"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=q_label, callback_data="set:tgl:quote")],
+        [InlineKeyboardButton(text=e_label, callback_data="set:tgl:exp")],
+        [InlineKeyboardButton(text="✏️ تغییر نام من در ربات", callback_data="name:edit")],
+        [InlineKeyboardButton(text="🔙 منوی اصلی", callback_data="nav:main")]
+    ])
+
+
+def quick_expense_confirm_keyboard(groups: list[dict], default_group_id: int) -> InlineKeyboardMarkup:
+    """کیبورد تایید سریع برای هزینه تشخیص‌داده‌شده از پیام متنی"""
+    keyboard = []
+    # گروه پیش‌فرض اول با تایید تک‌کلیکی نمایش داده می‌شود
+    default_grp = next((g for g in groups if g["id"] == default_group_id), groups[0])
+    keyboard.append([
+        InlineKeyboardButton(
+            text=f"✅ ثبت در «{default_grp['title']}» (همه اعضا، مساوی)",
+            callback_data=f"qexp:go:{default_grp['id']}"
+        )
+    ])
+    # سایر گروه‌ها برای انتخاب با یک کلیک
+    for g in groups:
+        if g["id"] != default_grp["id"]:
+            keyboard.append([
+                InlineKeyboardButton(
+                    text=f"📁 ثبت در «{g['title']}»",
+                    callback_data=f"qexp:go:{g['id']}"
+                )
+            ])
+    keyboard.append([
+        InlineKeyboardButton(
+            text=f"⚙️ تغییر پرداخت‌کننده / سهم در «{default_grp['title']}»",
+            callback_data=f"qexp:cust:{default_grp['id']}"
+        )
+    ])
+    keyboard.append([
+        InlineKeyboardButton(text="❌ انصراف", callback_data="qexp:cancel")
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+def miniapp_keyboard(group_id: int | None = None, user_id: int | None = None) -> InlineKeyboardMarkup:
     """کیبورد اختصاصی باز کردن مینی‌اپ"""
-    url = f"{WEB_APP_URL}/app"
+    params = []
     if group_id:
-        url += f"?group_id={group_id}"
+        params.append(f"group_id={group_id}")
+    if user_id:
+        params.append(f"user_id={user_id}")
+    query = ("?" + "&".join(params)) if params else ""
+    url = f"{WEB_APP_URL}/app{query}"
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(text="🚀 ورود به مینی‌اپ کافه دنگ ☕", web_app=WebAppInfo(url=url))
@@ -56,11 +110,14 @@ def groups_list_keyboard(groups: list[dict]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
-def group_dashboard_keyboard(group_id: int, is_creator: bool = False) -> InlineKeyboardMarkup:
+def group_dashboard_keyboard(group_id: int, is_creator: bool = False, user_id: int | None = None) -> InlineKeyboardMarkup:
     """داشبورد اصلی گروه به صورت شبکه ۲ در ۲ دسته‌بندی شده همراه با مینی‌اپ گروه"""
+    app_url = f"{WEB_APP_URL}/app?group_id={group_id}"
+    if user_id:
+        app_url += f"&user_id={user_id}"
     keyboard = [
         [
-            InlineKeyboardButton(text="📱 باز کردن مینی‌اپ این گروه ☕", web_app=WebAppInfo(url=f"{WEB_APP_URL}/app?group_id={group_id}"))
+            InlineKeyboardButton(text="📱 باز کردن مینی‌اپ این گروه ☕", web_app=WebAppInfo(url=app_url))
         ],
         [
             InlineKeyboardButton(text="💰 هزینه‌ها و دنگ", callback_data=f"grp:sec_exp:{group_id}"),
@@ -415,29 +472,50 @@ def payer_select_keyboard(group_id: int, members: list[dict], current_user_id: i
 def shares_select_keyboard(
     group_id: int, 
     members: list[dict], 
-    selected_ids: set[int]
+    selected_ids: set[int],
+    weights: dict[int, float] | None = None,
+    weight_mode: bool = False
 ) -> InlineKeyboardMarkup:
     """
-    انتخاب افراد سهیم در دنگ (همراه با لقب خنده‌دار)
+    انتخاب افراد سهیم در دنگ با پشتیبانی از تقسیم مساوی، ضریبی (مثلاً 2x) و مبلغ دلخواه
     """
-    keyboard = [
-        [
-            InlineKeyboardButton(text="⚡ همه اعضا (تقسیم مساوی)", callback_data="fsm:share:all")
-        ]
-    ]
-    
-    # دکمه برای هر عضو با علامت تیک یا مربع خالی
-    for m in members:
-        is_checked = m["id"] in selected_ids
-        icon = "✅" if is_checked else "⬜"
-        name_label = m.get("display_name", m["full_name"])
+    keyboard = []
+    if not weight_mode:
         keyboard.append([
-            InlineKeyboardButton(
-                text=f"{icon} {name_label}",
-                callback_data=f"fsm:share:toggle:{m['id']}"
-            )
+            InlineKeyboardButton(text="⚡ همه اعضا (تقسیم مساوی)", callback_data="fsm:share:all")
         ])
-        
+        for m in members:
+            is_checked = m["id"] in selected_ids
+            icon = "✅" if is_checked else "⬜"
+            name_label = m.get("display_name", m["full_name"])
+            w_val = (weights or {}).get(m["id"], 1) if is_checked else 0
+            w_tag = f" ({w_val:g}×)" if (is_checked and weights and w_val != 1) else ""
+            keyboard.append([
+                InlineKeyboardButton(
+                    text=f"{icon} {name_label}{w_tag}",
+                    callback_data=f"fsm:share:toggle:{m['id']}"
+                )
+            ])
+        keyboard.append([
+            InlineKeyboardButton(text="⚖️ سهم ضریبی (۲×، ۳×)", callback_data="fsm:share:weights"),
+            InlineKeyboardButton(text="✍️ مبلغ دلخواه هر نفر", callback_data="fsm:share:custom_amt")
+        ])
+    else:
+        for m in members:
+            uid = m["id"]
+            w_val = (weights or {}).get(uid, 1 if uid in selected_ids else 0)
+            name_label = m.get("display_name", m["full_name"])
+            status_txt = f"{w_val:g}×" if w_val > 0 else "۰ (حذف)"
+            keyboard.append([
+                InlineKeyboardButton(text="➖", callback_data=f"fsm:w_dec:{uid}"),
+                InlineKeyboardButton(text=f"{name_label}: {status_txt}", callback_data=f"fsm:w_inc:{uid}"),
+                InlineKeyboardButton(text="➕", callback_data=f"fsm:w_inc:{uid}")
+            ])
+        keyboard.append([
+            InlineKeyboardButton(text="☑️ بازگشت به تیک ساده", callback_data="fsm:share:simple"),
+            InlineKeyboardButton(text="✍️ مبلغ دلخواه", callback_data="fsm:share:custom_amt")
+        ])
+
     keyboard.append([
         InlineKeyboardButton(text="💾 تأیید و ثبت هزینه", callback_data="fsm:share:done"),
         InlineKeyboardButton(text="❌ انصراف", callback_data=f"grp:view:{group_id}")

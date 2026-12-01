@@ -127,8 +127,9 @@ async def handle_settlement_calculation(callback: CallbackQuery):
             else:
                 card_str = "<i>(هنوز کارتی ثبت نکرده)</i>"
                 
+            ex_badge = " <i>[عضو خارج‌شده - تسویه مستقیم]</i>" if item.get("is_ex_member") else ""
             lines.append(
-                f"{idx}️⃣ <b>{debtor_name}</b> ➡️ باید <b>{amt}</b> به <b>{creditor_name}</b> بدهد.\n"
+                f"{idx}️⃣ <b>{debtor_name}</b> ➡️ باید <b>{amt}</b> به <b>{creditor_name}</b> بدهد.{ex_badge}\n"
                 f"   💳 شماره کارت: {card_str}\n"
             )
             

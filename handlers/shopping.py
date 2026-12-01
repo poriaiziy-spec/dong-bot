@@ -43,7 +43,7 @@ async def handle_shopping_view(callback: CallbackQuery, state: FSMContext = None
     
     group = await db.get_group_by_id(group_id)
     if not group:
-        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard())
+        await callback.message.edit_text("⚠️ این گروه یافت نشد.", reply_markup=kb.main_menu_keyboard(callback.from_user.id))
         return
 
     items = await db.get_group_shopping_items(group_id)
@@ -112,7 +112,7 @@ async def handle_shopping_add_start(callback: CallbackQuery, state: FSMContext):
     
     group = await db.get_group_by_id(group_id)
     if not group:
-        await callback.message.edit_text("⚠️ گروه یافت نشد.", reply_markup=kb.main_menu_keyboard())
+        await callback.message.edit_text("⚠️ گروه یافت نشد.", reply_markup=kb.main_menu_keyboard(callback.from_user.id))
         return
 
     calling_name = await db.get_user_calling_name(callback.from_user.id) or "جان دلم"
@@ -140,7 +140,7 @@ async def handle_shopping_bulk_start(callback: CallbackQuery, state: FSMContext)
     
     group = await db.get_group_by_id(group_id)
     if not group:
-        await callback.message.edit_text("⚠️ گروه یافت نشد.", reply_markup=kb.main_menu_keyboard())
+        await callback.message.edit_text("⚠️ گروه یافت نشد.", reply_markup=kb.main_menu_keyboard(callback.from_user.id))
         return
 
     calling_name = await db.get_user_calling_name(callback.from_user.id) or "جان دلم"

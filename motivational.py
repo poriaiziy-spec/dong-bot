@@ -81,9 +81,10 @@ async def get_daily_quote_unique() -> tuple[int, str]:
     return chosen_idx, CAFE_MOTIVATIONAL_QUOTES[chosen_idx]
 
 def quote_dismiss_keyboard() -> InlineKeyboardMarkup:
-    """دکمه تایید خواندن و حذف پیام صبحگاهی جهت جلوگیری از شلوغی چت"""
+    """دکمه تایید خواندن و حذف پیام صبحگاهی یا خاموش کردن آن جهت احترام به انتخاب کاربر"""
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="☕ مرسی، خوندم و حال کردم ✨ (حذف پیام)", callback_data="quote:dismiss")]
+        [InlineKeyboardButton(text="☕ مرسی، خوندم ✨ (حذف پیام)", callback_data="quote:dismiss")],
+        [InlineKeyboardButton(text="🔕 دیگه پیام صبحگاهی نفرست", callback_data="quote:mute")]
     ])
 
 def format_cafe_quote_message(quote: str) -> str:
@@ -99,7 +100,12 @@ async def broadcast_daily_quote(bot: Bot) -> int:
     """ارسال پیام صبحگاهی کافه‌ای به تمام کاربران فعال ربات بدون تکرار با دکمه حذف"""
     from aiogram.exceptions import TelegramForbiddenError, TelegramBadRequest, TelegramRetryAfter
 
-    user_ids = await db.get_all_user_ids()
+    today_str = datetime.now(TEHRAN_TZ).strftime("%Y-%m-%d")
+    if await db.has_sent_quote_today(today_str):
+        logger.info(f"⏭️ پیام صبحگاهی امروز ({today_str}) قبلاً ارسال شده است؛ از ارسال مجدد جلوگیری شد.")
+        return 0
+
+    user_ids = await db.get_daily_quote_user_ids()
     if not user_ids:
         return 0
 
@@ -108,7 +114,6 @@ async def broadcast_daily_quote(bot: Bot) -> int:
     markup = quote_dismiss_keyboard()
     sent_count = 0
 
-    today_str = datetime.now(TEHRAN_TZ).strftime("%Y-%m-%d")
     await db.log_sent_quote(quote_idx, today_str)
 
     for uid in user_ids:

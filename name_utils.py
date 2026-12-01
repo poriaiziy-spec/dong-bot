@@ -105,19 +105,40 @@ def guess_meaningful_name(first_name: str | None, last_name: str | None = None, 
     return None
 
 
+def is_valid_user_name(name: str | None) -> bool:
+    """
+    اعتبارسنجی نام دلخواه انتخاب‌شده توسط کاربر (پشتیبانی از نام فارسی یا انگلیسی/فینگلیش تمیز).
+    """
+    if not name or not isinstance(name, str):
+        return False
+    clean = name.strip()
+    if len(clean) < 2 or len(clean) > 30:
+        return False
+    if clean.lower() in STOP_WORDS or clean.lower() in TITLES or clean in TITLES:
+        return False
+    if re.search(r'\d', clean):
+        return False
+    # باید شامل حروف فارسی یا انگلیسی باشد و علامت غیرمجاز نداشته باشد
+    if not re.match(r'^[\u0600-\u06FFa-zA-Z\s\u200c\-]+$', clean):
+        return False
+    if not re.search(r'[\u0600-\u06FFa-zA-Z]{2,}', clean.replace(" ", "")):
+        return False
+    return True
+
+
 def clean_input_name(text: str) -> str | None:
     """پاکسازی و اعتبارسنجی نام دستی وارد شده توسط کاربر"""
     if not text:
         return None
     # حذف اموجی و نمادهای اضافی
-    clean = re.sub(r'[^\w\s\u0600-\u06FF]', '', text).strip()
+    clean = re.sub(r'[^\w\s\u0600-\u06FF\u200c\-]', '', text).strip()
     words = clean.split()
     if not words:
         return None
     res = " ".join(words[:2])  # حداکثر دو کلمه (مثلاً علی رضایی یا امیر حسین)
     if len(res) < 2 or len(res) > 30:
         return None
-    if res.lower() in STOP_WORDS or res in TITLES:
+    if res.lower() in STOP_WORDS or res.lower() in TITLES or res in TITLES:
         return None
     return res
 

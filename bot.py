@@ -17,9 +17,9 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, BotCommandScopeDefault, BotCommandScopeChat
 
-from config import BOT_TOKEN, PROXY_URL
+from config import BOT_TOKEN, PROXY_URL, ADMIN_IDS
 from database import init_db
 from handlers import setup_routers
 from motivational import start_daily_quote_scheduler
@@ -165,19 +165,30 @@ async def start_keep_alive_task():
         await asyncio.sleep(480)
 
 async def set_bot_commands(bot: Bot):
-    """تنظیم منوی دستورات ربات در تلگرام"""
-    commands = [
-        BotCommand(command="start", description="🏠 شروع و منوی اصلی"),
+    """تنظیم منوی دستورات ربات: تفکیک دستورات کاربردی کاربران از دستورات مدیریتی ادمین"""
+    user_commands = [
+        BotCommand(command="start", description="🏠 منوی اصلی و وضعیت حساب"),
+        BotCommand(command="add", description="⚡ ثبت سریع هزینه"),
+        BotCommand(command="balance", description="💰 تراز طلب و بدهی‌های من"),
         BotCommand(command="app", description="📱 باز کردن مینی‌اپ کافه دنگ"),
-        BotCommand(command="myname", description="👤 مشاهده و ویرایش نام من"),
         BotCommand(command="groups", description="👥 گروه‌های من"),
         BotCommand(command="newgroup", description="➕ ساخت گروه دنگ جدید"),
+        BotCommand(command="settings", description="⚙️ تنظیمات پیام صبحگاهی و اعلان‌ها"),
+        BotCommand(command="myname", description="👤 تغییر نام من در ربات"),
         BotCommand(command="cancel", description="❌ لغو عملیات جاری"),
         BotCommand(command="help", description="💡 راهنمای کار با ربات"),
-        BotCommand(command="server", description="📊 وضعیت سرور و ساعات رایگان"),
-        BotCommand(command="reset_all_data", description="🧹 ریست و پاکسازی کامل دیتابیس"),
     ]
-    await bot.set_my_commands(commands)
+    await bot.set_my_commands(user_commands, scope=BotCommandScopeDefault())
+
+    admin_commands = user_commands + [
+        BotCommand(command="server", description="📊 وضعیت سرور و ساعات رایگان (ادمین)"),
+        BotCommand(command="reset_all_data", description="🧹 ریست دیتابیس (ادمین)"),
+    ]
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=admin_id))
+        except Exception as e:
+            logger.debug(f"Admin command scope skip for {admin_id}: {e}")
 
 
 async def main():
