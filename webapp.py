@@ -1,6 +1,8 @@
 import os
+import re
 import json
 import logging
+from pathlib import Path
 from aiohttp import web
 import aiosqlite
 
@@ -11,6 +13,7 @@ from motivational import CAFE_MOTIVATIONAL_QUOTES
 from bank_utils import format_card_number, detect_bank_name, clean_card_input
 from helpers import format_amount, parse_bulk_shopping_text, safe
 from name_utils import clean_input_name, is_valid_user_name
+from random_names import get_fun_avatar_url
 
 logger = logging.getLogger(__name__)
 
@@ -978,8 +981,8 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
         <div style="display:flex; align-items:center; gap:8px;">
             <button type="button" class="refresh-btn" id="refreshBtn" onclick="loadData(true)" title="بروزرسانی اطلاعات">🔄</button>
             <div class="user-pill" id="userPill" onclick="openProfileModal()">
-                <span class="avatar-glow-dot"></span>
-                <span id="userFunAvatar" style="font-size:1.05rem;"></span>
+                <img id="userFunAvatarImg" src="" alt="" style="width:24px; height:24px; border-radius:50%; object-fit:cover; display:none; border:1px solid var(--gold-primary);">
+                <span class="avatar-glow-dot" id="userStatusDot"></span>
                 <span id="userNameHeader">در حال اتصال...</span>
             </div>
         </div>
@@ -1327,8 +1330,9 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             </div>
             
             <div style="text-align: center; margin-bottom: 20px;">
-                <div style="width: 68px; height: 68px; border-radius: 50%; background: linear-gradient(135deg, #f59e0b, #d97706); margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; font-size: 1.8rem; box-shadow: 0 0 25px var(--gold-glow); border: 2px solid rgba(255,255,255,0.2);" id="profileAvatarIcon">
-                    ☕
+                <div style="width: 72px; height: 72px; border-radius: 50%; background: linear-gradient(135deg, #f59e0b, #d97706); margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; font-size: 1.8rem; box-shadow: 0 0 25px var(--gold-glow); border: 2px solid rgba(255,255,255,0.2); overflow: hidden;" id="profileAvatarIcon">
+                    <img id="profileAvatarImg" src="" alt="" style="width:100%; height:100%; object-fit:cover; display:none;">
+                    <span id="profileAvatarFallback">☕</span>
                 </div>
                 <div style="font-size: 1.25rem; font-weight: 900; color: #ffffff;" id="profileModalName">کاربر گرامی</div>
                 <div style="font-size: 0.82rem; color: var(--gold-primary); font-weight: 700; margin-top: 4px;" id="profileModalUsername">@username</div>
@@ -1993,8 +1997,16 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 try { localStorage.setItem('dong_cafe_user_id', data.user.id.toString()); } catch(e) {}
 
                 document.getElementById('userNameHeader').innerText = data.user.calling_name || data.user.full_name || 'کاربر گرامی';
-                const hdrAv = document.getElementById('userFunAvatar');
-                if (hdrAv) hdrAv.innerText = data.user.fun_avatar || '';
+                const hdrImg = document.getElementById('userFunAvatarImg');
+                const hdrDot = document.getElementById('userStatusDot');
+                if (hdrImg && data.user.fun_avatar_url) {
+                    hdrImg.src = data.user.fun_avatar_url;
+                    hdrImg.style.display = 'inline-block';
+                    if (hdrDot) hdrDot.style.display = 'none';
+                } else if (hdrImg) {
+                    hdrImg.style.display = 'none';
+                    if (hdrDot) hdrDot.style.display = 'inline-block';
+                }
 
                 renderDashboard(data);
                 renderCustomFoodsList();
@@ -2542,13 +2554,23 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                     netColor = 'var(--rose-main)';
                 }
 
+                const uObj = m.user || {};
+                const avUrl = uObj.fun_avatar_url || '';
+                const avHtml = avUrl
+                    ? `<img src="${escapeHtml(avUrl)}" alt="" style="width:36px; height:36px; border-radius:50%; object-fit:cover; border:1px solid rgba(245,158,11,0.4); flex-shrink:0;">`
+                    : `<div style="width:36px; height:36px; border-radius:50%; background:rgba(245,158,11,0.15); display:flex; align-items:center; justify-content:center; font-size:1rem; flex-shrink:0;">${escapeHtml(uObj.fun_avatar || '👤')}</div>`;
+                const fTitleHtml = uObj.fun_title ? `<div style="font-size:0.72rem; color:var(--gold-primary); font-weight:700;">${escapeHtml(uObj.fun_title)}</div>` : '';
                 groupHtml += `
                     <div class="item-row">
-                        <div style="display:flex; flex-direction:column; gap:2px;">
-                            <div style="font-size:0.94rem; font-weight:800;">${escapeHtml(m.user?.display_name || m.user?.full_name || 'عضو')}</div>
-                            <div style="font-size:0.78rem; color:var(--text-sub);">پرداختی: ${formatToman(m.paid)} | سهم: ${formatToman(m.owed)}</div>
+                        <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                            ${avHtml}
+                            <div style="display:flex; flex-direction:column; gap:2px; min-width:0;">
+                                <div style="font-size:0.94rem; font-weight:800;">${escapeHtml(uObj.display_name || uObj.full_name || 'عضو')}</div>
+                                ${fTitleHtml}
+                                <div style="font-size:0.76rem; color:var(--text-sub);">پرداختی: ${formatToman(m.paid)} | سهم: ${formatToman(m.owed)}</div>
+                            </div>
                         </div>
-                        <div style="font-size:0.98rem; font-weight:800; color:${netColor};">${netText}</div>
+                        <div style="font-size:0.98rem; font-weight:800; color:${netColor}; flex-shrink:0;">${netText}</div>
                     </div>
                 `;
             });
@@ -3821,7 +3843,19 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             if (nameInp) nameInp.value = user.calling_name || user.full_name || '';
 
             const firstLetter = displayName.trim().charAt(0) || '☕';
-            document.getElementById('profileAvatarIcon').innerText = user.fun_avatar || firstLetter;
+            const avImg = document.getElementById('profileAvatarImg');
+            const avFallback = document.getElementById('profileAvatarFallback');
+            if (avImg && user.fun_avatar_url) {
+                avImg.src = user.fun_avatar_url;
+                avImg.style.display = 'block';
+                if (avFallback) avFallback.style.display = 'none';
+            } else {
+                if (avImg) avImg.style.display = 'none';
+                if (avFallback) {
+                    avFallback.innerText = user.fun_avatar || firstLetter;
+                    avFallback.style.display = 'inline';
+                }
+            }
             const funTitleEl = document.getElementById('profileFunTitle');
             if (funTitleEl) funTitleEl.innerText = '🎭 ' + (user.fun_title || 'عضو باحال کافه دنگ ☕');
 
@@ -4523,6 +4557,7 @@ async def api_user_data_handler(request: web.Request) -> web.Response:
             fp = await db.get_user_fun_profile(user_id)
             user["fun_avatar"] = fp["fun_avatar"]
             user["fun_title"] = fp["fun_title"]
+        user["fun_avatar_url"] = get_fun_avatar_url(user.get("fun_title"), user_id)
 
         # کارت‌های بانکی کاربر
         cards = await db.get_user_cards(user_id)
@@ -4537,6 +4572,8 @@ async def api_user_data_handler(request: web.Request) -> web.Response:
         for g in groups:
             gid = g["id"]
             members = await db.get_group_members(gid)
+            for m in members:
+                m["fun_avatar_url"] = get_fun_avatar_url(m.get("fun_title"), m.get("id"))
             active_expenses = await db.get_active_expenses(gid)
             balances = calculate_group_balances(members, active_expenses)
             shopping_items = await db.get_group_shopping_items(gid)
@@ -5194,6 +5231,7 @@ async def api_reroll_profile_handler(request: web.Request) -> web.Response:
         body = await request.json()
         user_id = int(body["user_id"])
         fp = await db.reroll_user_fun_profile(user_id)
+        fp["fun_avatar_url"] = get_fun_avatar_url(fp.get("fun_title"), user_id)
         return web.json_response({"success": True, **fp}, headers={"Access-Control-Allow-Origin": "*"})
     except (ValueError, TypeError, KeyError) as e:
         return web.json_response({"success": False, "error": f"ورودی نامعتبر: {e}"}, status=400, headers={"Access-Control-Allow-Origin": "*"})
@@ -5202,9 +5240,24 @@ async def api_reroll_profile_handler(request: web.Request) -> web.Response:
         return web.json_response({"success": False, "error": str(e)}, status=500, headers={"Access-Control-Allow-Origin": "*"})
 
 
+_AVATAR_DIR = Path(__file__).resolve().parent / "static" / "avatars"
+
+
+async def static_avatar_handler(request: web.Request) -> web.StreamResponse:
+    """سرو ایمن تصاویر آواتار پروفایل کاربران"""
+    filename = request.match_info.get("filename", "")
+    if not re.match(r"^[a-zA-Z0-9_\-]+\.(jpg|jpeg|png|webp)$", filename):
+        return web.Response(status=404, text="Not Found")
+    target = (_AVATAR_DIR / filename).resolve()
+    if not str(target).startswith(str(_AVATAR_DIR.resolve())) or not target.is_file():
+        return web.Response(status=404, text="Not Found")
+    return web.FileResponse(target, headers={"Cache-Control": "public, max-age=86400"})
+
+
 def setup_webapp_routes(app: web.Application):
     """ثبت تمام مسیرهای مربوط به مینی‌اپ در اپلیکیشن aiohttp"""
     app.router.add_get("/app", miniapp_page_handler)
+    app.router.add_get("/static/avatars/{filename}", static_avatar_handler)
     app.router.add_get("/api/app/users", api_users_handler)
     app.router.add_get("/api/app/user_data", api_user_data_handler)
     app.router.add_post("/api/app/add_expense", api_add_expense_handler)

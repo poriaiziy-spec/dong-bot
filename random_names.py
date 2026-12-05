@@ -600,26 +600,31 @@ FUN_PROFILES: list[tuple[str, str]] = [
     ("🦝", "راکونِ دزدِ سیب‌زمینی سرخ‌کرده 🍟"),
     ("🦉", "جغدِ بیدارِ نصفه‌شب 🌙"),
     ("🐺", "گرگِ پایه‌ی هر دورهمی 🐺"),
-    ("🐲", "اژدهایِ سس تند و فلفل 🌶️"),
-    ("👾", "رئیسِ مافیای کافه 🎮"),
-    ("🤠", "کابویِ سریع‌ترین کارت‌کش 💳"),
-    ("🧙‍♂️", "جادوگرِ رند کردن دنگ‌ها ✨"),
-    ("🥷", "نینجایِ «من فقط یه لقمه خوردم» 🥢"),
     ("🦥", "تنبلِ دوست‌داشتنی ولی خوش‌حساب 🦥"),
-    ("🦈", "کوسه شکارچی منوی کافه 🦈"),
-    ("🦩", "فلامینگویِ باکلاسِ اسپرسو 🦩"),
-    ("🐿️", "سنجابِ ذخیره‌کننده خوراکی 🌰"),
-    ("🐢", "لاک‌پشتِ خوش‌قولِ تسویه 🐢"),
-    ("🦜", "طوطیِ سخنگویِ گروه 🦜"),
-    ("🦔", "جوجه‌تیغیِ مهربونِ دورهمی 🦔"),
-    ("🥤", "مدیر ارشد سس و نوشابه 🥤"),
-    ("🐻‍❄️", "خرسِ قطبیِ آیس‌لته 🧋"),
-    ("🦚", "طاووسِ خوش‌تیپِ جمع 🦚"),
-    ("🐈", "پیشیِ ناظر بر فاکتورها 🧾"),
 ]
+
+AVAILABLE_AVATAR_FILES: list[str] = [
+    "avatar_01.jpg", "avatar_02.jpg", "avatar_03.jpg", "avatar_04.jpg", "avatar_05.jpg",
+    "avatar_06.jpg", "avatar_07.jpg", "avatar_08.jpg", "avatar_09.jpg", "avatar_10.jpg",
+    "avatar_11.jpg", "avatar_12.jpg", "avatar_13.jpg", "avatar_14.jpg", "avatar_20.jpg",
+]
+
+TITLE_TO_AVATAR_FILE: dict[str, str] = {
+    FUN_PROFILES[i][1]: AVAILABLE_AVATAR_FILES[i]
+    for i in range(len(FUN_PROFILES))
+}
 
 
 def get_random_fun_profile(exclude_title: str | None = None) -> tuple[str, str]:
     """دریافت آواتار اموجی و لقب فان رندوم برای پروفایل کاربر"""
     candidates = [p for p in FUN_PROFILES if p[1] != exclude_title] if exclude_title else FUN_PROFILES
     return random.choice(candidates or FUN_PROFILES)
+
+
+def get_fun_avatar_url(fun_title: str | None = None, user_id: int | None = None) -> str:
+    """دریافت مسیر تصویر پروفایل متناسب با لقب فان کاربر"""
+    if fun_title and fun_title in TITLE_TO_AVATAR_FILE:
+        return f"/static/avatars/{TITLE_TO_AVATAR_FILE[fun_title]}"
+    seed = sum(ord(c) for c in (fun_title or str(user_id or 0)))
+    fname = AVAILABLE_AVATAR_FILES[seed % len(AVAILABLE_AVATAR_FILES)]
+    return f"/static/avatars/{fname}"

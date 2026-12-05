@@ -86,10 +86,11 @@ def sync_all_files(commit_message: str = "Update bot code"):
         "github_sync.py", "test_logic.py", "test_exhaustive.py"
     ]
     
-    # اضافه کردن فایل‌های پوشه handlers
-    for root, dirs, files in os.walk("handlers"):
-        for f in files:
-            tracked_files.append(os.path.join(root, f).replace("\\", "/"))
+    # اضافه کردن فایل‌های پوشه handlers و static
+    for folder in ("handlers", "static"):
+        for root, dirs, files in os.walk(folder):
+            for f in files:
+                tracked_files.append(os.path.join(root, f).replace("\\", "/"))
 
     tree_items = []
     for filepath in tracked_files:
