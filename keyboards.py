@@ -35,6 +35,7 @@ def user_settings_keyboard(prefs: dict) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=q_label, callback_data="set:tgl:quote")],
         [InlineKeyboardButton(text=e_label, callback_data="set:tgl:exp")],
+        [InlineKeyboardButton(text="🎲 تغییر پروفایل رندوم و فان", callback_data="profile:reroll")],
         [InlineKeyboardButton(text="✏️ تغییر نام من در ربات", callback_data="name:edit")],
         [InlineKeyboardButton(text="🔙 منوی اصلی", callback_data="nav:main")]
     ])

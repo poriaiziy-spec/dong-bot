@@ -979,6 +979,7 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             <button type="button" class="refresh-btn" id="refreshBtn" onclick="loadData(true)" title="بروزرسانی اطلاعات">🔄</button>
             <div class="user-pill" id="userPill" onclick="openProfileModal()">
                 <span class="avatar-glow-dot"></span>
+                <span id="userFunAvatar" style="font-size:1.05rem;"></span>
                 <span id="userNameHeader">در حال اتصال...</span>
             </div>
         </div>
@@ -1331,7 +1332,11 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 </div>
                 <div style="font-size: 1.25rem; font-weight: 900; color: #ffffff;" id="profileModalName">کاربر گرامی</div>
                 <div style="font-size: 0.82rem; color: var(--gold-primary); font-weight: 700; margin-top: 4px;" id="profileModalUsername">@username</div>
-                <div style="display: inline-flex; align-items: center; gap: 6px; background: rgba(16, 185, 129, 0.12); border: 1px solid var(--emerald-main); color: var(--emerald-main); padding: 4px 12px; border-radius: var(--radius-full); font-size: 0.74rem; font-weight: 700; margin-top: 10px;">
+                <div style="display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
+                    <span id="profileFunTitle" style="background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35); color: var(--gold-primary); padding: 4px 12px; border-radius: var(--radius-full); font-size: 0.78rem; font-weight: 800;">🎭 عضو باحال کافه دنگ</span>
+                    <button type="button" class="copy-btn" style="padding: 4px 10px; font-size: 0.74rem;" onclick="rerollFunProfile(this)">🎲 شانسی عوض کن</button>
+                </div>
+                <div style="display: inline-flex; align-items: center; gap: 6px; background: rgba(16, 185, 129, 0.12); border: 1px solid var(--emerald-main); color: var(--emerald-main); padding: 4px 12px; border-radius: var(--radius-full); font-size: 0.74rem; font-weight: 700; margin-top: 8px;">
                     <span style="width: 7px; height: 7px; background: var(--emerald-main); border-radius: 50%;"></span>
                     <span>متصل به حساب تلگرام (احراز هویت شده)</span>
                 </div>
@@ -1988,6 +1993,8 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 try { localStorage.setItem('dong_cafe_user_id', data.user.id.toString()); } catch(e) {}
 
                 document.getElementById('userNameHeader').innerText = data.user.calling_name || data.user.full_name || 'کاربر گرامی';
+                const hdrAv = document.getElementById('userFunAvatar');
+                if (hdrAv) hdrAv.innerText = data.user.fun_avatar || '';
 
                 renderDashboard(data);
                 renderCustomFoodsList();
@@ -3814,10 +3821,37 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             if (nameInp) nameInp.value = user.calling_name || user.full_name || '';
 
             const firstLetter = displayName.trim().charAt(0) || '☕';
-            document.getElementById('profileAvatarIcon').innerText = firstLetter;
+            document.getElementById('profileAvatarIcon').innerText = user.fun_avatar || firstLetter;
+            const funTitleEl = document.getElementById('profileFunTitle');
+            if (funTitleEl) funTitleEl.innerText = '🎭 ' + (user.fun_title || 'عضو باحال کافه دنگ ☕');
 
             document.getElementById('profileModal').classList.add('active');
             if (tg?.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+        }
+
+        async function rerollFunProfile(btn) {
+            const uid = appState.userId || appState.userData?.user?.id;
+            if (!uid) return;
+            await runLocked(btn, async () => {
+                try {
+                    const res = await fetch('/api/app/reroll_profile', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ user_id: uid })
+                    });
+                    const resData = await res.json();
+                    if (resData.success) {
+                        triggerConfetti();
+                        showToast(`🎲 پروفایل جدیدت: ${resData.fun_avatar} ${resData.fun_title}`);
+                        await loadData();
+                        openProfileModal();
+                    } else {
+                        showToast(resData.error || 'خطا در تغییر پروفایل');
+                    }
+                } catch (e) {
+                    showToast('خطای شبکه در تغییر پروفایل');
+                }
+            });
         }
 
         async function saveProfileName(btn) {
@@ -4430,7 +4464,7 @@ async def miniapp_page_handler(request: web.Request) -> web.Response:
 async def api_users_handler(request: web.Request) -> web.Response:
     """دریافت لیست کاربران فعال جهت سوئیچ پروفایل یا تست"""
     try:
-        async with aiosqlite.connect(DB_PATH) as conn:
+        async with aiosqlite.connect(db.DB_PATH) as conn:
             conn.row_factory = aiosqlite.Row
             async with conn.execute("SELECT id, full_name, calling_name, username FROM users WHERE is_active = 1 LIMIT 50") as cur:
                 rows = [dict(r) for r in await cur.fetchall()]
@@ -4478,12 +4512,17 @@ async def api_user_data_handler(request: web.Request) -> web.Response:
 
         await db.ensure_user_exists(user_id)
 
-        async with aiosqlite.connect(DB_PATH) as conn:
+        async with aiosqlite.connect(db.DB_PATH) as conn:
             conn.row_factory = aiosqlite.Row
             # اطلاعات پروفایل کاربر
-            async with conn.execute("SELECT id, full_name, calling_name, username, card_number, bank_name FROM users WHERE id = ?", (user_id,)) as cur:
+            async with conn.execute("SELECT id, full_name, calling_name, username, card_number, bank_name, fun_avatar, fun_title FROM users WHERE id = ?", (user_id,)) as cur:
                 user_row = await cur.fetchone()
                 user = dict(user_row) if user_row else {"id": user_id, "full_name": "کاربر گرامی", "calling_name": "کاربر گرامی"}
+
+        if not user.get("fun_avatar") or not user.get("fun_title"):
+            fp = await db.get_user_fun_profile(user_id)
+            user["fun_avatar"] = fp["fun_avatar"]
+            user["fun_title"] = fp["fun_title"]
 
         # کارت‌های بانکی کاربر
         cards = await db.get_user_cards(user_id)
@@ -5149,6 +5188,20 @@ async def api_delete_comment_handler(request: web.Request) -> web.Response:
         return web.json_response({"success": False, "error": str(e)}, status=500, headers={"Access-Control-Allow-Origin": "*"})
 
 
+async def api_reroll_profile_handler(request: web.Request) -> web.Response:
+    """تولید پروفایل فان و آواتار رندوم جدید برای کاربر از مینی‌اپ"""
+    try:
+        body = await request.json()
+        user_id = int(body["user_id"])
+        fp = await db.reroll_user_fun_profile(user_id)
+        return web.json_response({"success": True, **fp}, headers={"Access-Control-Allow-Origin": "*"})
+    except (ValueError, TypeError, KeyError) as e:
+        return web.json_response({"success": False, "error": f"ورودی نامعتبر: {e}"}, status=400, headers={"Access-Control-Allow-Origin": "*"})
+    except Exception as e:
+        logger.error(f"api_reroll_profile_handler error: {e}", exc_info=True)
+        return web.json_response({"success": False, "error": str(e)}, status=500, headers={"Access-Control-Allow-Origin": "*"})
+
+
 def setup_webapp_routes(app: web.Application):
     """ثبت تمام مسیرهای مربوط به مینی‌اپ در اپلیکیشن aiohttp"""
     app.router.add_get("/app", miniapp_page_handler)
@@ -5176,3 +5229,4 @@ def setup_webapp_routes(app: web.Application):
     app.router.add_post("/api/app/notify_payment", api_notify_payment_handler)
     app.router.add_post("/api/app/update_preferences", api_update_preferences_handler)
     app.router.add_post("/api/app/update_profile", api_update_profile_handler)
+    app.router.add_post("/api/app/reroll_profile", api_reroll_profile_handler)

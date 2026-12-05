@@ -1,7 +1,7 @@
 import aiosqlite
 import secrets
 from config import DB_PATH
-from random_names import get_random_member_nickname
+from random_names import get_random_member_nickname, get_random_fun_profile
 from cloud_db_sync import restore_from_cloud, schedule_cloud_backup, backup_to_cloud
 from name_utils import guess_meaningful_name, is_clean_persian_name, is_valid_user_name
 
@@ -60,6 +60,8 @@ async def init_db():
             "ALTER TABLE users ADD COLUMN daily_quote_enabled INTEGER DEFAULT 1;",
             "ALTER TABLE users ADD COLUMN notify_expenses INTEGER DEFAULT 1;",
             "ALTER TABLE users ADD COLUMN calling_name_custom INTEGER DEFAULT 0;",
+            "ALTER TABLE users ADD COLUMN fun_avatar TEXT;",
+            "ALTER TABLE users ADD COLUMN fun_title TEXT;",
             "ALTER TABLE expenses ADD COLUMN is_settlement INTEGER DEFAULT 0;"
         ]:
             try:
@@ -228,6 +230,28 @@ async def init_db():
     
     # اصلاح و یکپارچه‌سازی خودکار نام تمامی کاربران قدیمی و جدید
     await fix_all_user_names()
+    await ensure_all_fun_profiles()
+
+
+async def ensure_all_fun_profiles():
+    """تخصیص پروفایل فان و آواتار رندوم برای کاربرانی که هنوز پروفایل فان ندارند"""
+    try:
+        async with aiosqlite.connect(DB_PATH) as db:
+            async with db.execute(
+                "SELECT id FROM users WHERE fun_avatar IS NULL OR fun_avatar = '' OR fun_title IS NULL OR fun_title = ''"
+            ) as cursor:
+                rows = await cursor.fetchall()
+            if rows:
+                for (uid,) in rows:
+                    av, ttl = get_random_fun_profile()
+                    await db.execute(
+                        "UPDATE users SET fun_avatar = COALESCE(NULLIF(fun_avatar, ''), ?), fun_title = COALESCE(NULLIF(fun_title, ''), ?) WHERE id = ?",
+                        (av, ttl, uid),
+                    )
+                await db.commit()
+                schedule_cloud_backup()
+    except Exception as e:
+        print(f"ensure_all_fun_profiles warning: {e}")
 
 
 async def fix_all_user_names():
@@ -333,17 +357,52 @@ async def upsert_user(user_id: int, username: str | None, full_name: str, callin
             if guessed_old and is_clean_persian_name(guessed_old):
                 final_cn = guessed_old
 
+        av, ttl = get_random_fun_profile()
         await db.execute("""
-            INSERT INTO users (id, username, full_name, calling_name, is_active)
-            VALUES (?, ?, ?, ?, 1)
+            INSERT INTO users (id, username, full_name, calling_name, fun_avatar, fun_title, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, 1)
             ON CONFLICT(id) DO UPDATE SET
                 username = excluded.username,
                 full_name = excluded.full_name,
                 calling_name = COALESCE(?, users.calling_name),
+                fun_avatar = COALESCE(NULLIF(users.fun_avatar, ''), excluded.fun_avatar),
+                fun_title = COALESCE(NULLIF(users.fun_title, ''), excluded.fun_title),
                 is_active = 1
-        """, (user_id, username, full_name, final_cn, final_cn))
+        """, (user_id, username, full_name, final_cn, av, ttl, final_cn))
         await db.commit()
         schedule_cloud_backup()
+
+
+async def get_user_fun_profile(user_id: int) -> dict:
+    """دریافت آواتار و لقب فان کاربر (در صورت نبودن، به‌صورت خودکار یکی ساخته می‌شود)"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT fun_avatar, fun_title FROM users WHERE id = ?", (user_id,)) as cursor:
+            row = await cursor.fetchone()
+        if row and row[0] and row[1]:
+            return {"fun_avatar": row[0], "fun_title": row[1]}
+        av, ttl = get_random_fun_profile()
+        if row:
+            await db.execute(
+                "UPDATE users SET fun_avatar = COALESCE(NULLIF(fun_avatar, ''), ?), fun_title = COALESCE(NULLIF(fun_title, ''), ?) WHERE id = ?",
+                (av, ttl, user_id),
+            )
+            await db.commit()
+            schedule_cloud_backup()
+        return {"fun_avatar": av, "fun_title": ttl}
+
+
+async def reroll_user_fun_profile(user_id: int) -> dict:
+    """تولید پروفایل فان و آواتار رندوم جدید برای کاربر"""
+    await ensure_user_exists(user_id)
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT fun_title FROM users WHERE id = ?", (user_id,)) as cursor:
+            row = await cursor.fetchone()
+        cur_title = row[0] if row else None
+        av, ttl = get_random_fun_profile(exclude_title=cur_title)
+        await db.execute("UPDATE users SET fun_avatar = ?, fun_title = ? WHERE id = ?", (av, ttl, user_id))
+        await db.commit()
+        schedule_cloud_backup()
+        return {"fun_avatar": av, "fun_title": ttl}
 
 
 async def create_group(title: str, created_by: int) -> tuple[int, str]:
@@ -626,7 +685,7 @@ async def get_group_members(group_id: int) -> list[dict]:
             SELECT u.id, u.full_name, u.username, 
                    COALESCE(uc.card_number, u.card_number) AS card_number, 
                    COALESCE(uc.bank_name, u.bank_name) AS bank_name, 
-                   u.calling_name, u.calling_name_custom, gm.nickname, gm.joined_at
+                   u.calling_name, u.calling_name_custom, u.fun_avatar, u.fun_title, gm.nickname, gm.joined_at
             FROM group_members gm
             JOIN users u ON gm.user_id = u.id
             LEFT JOIN user_cards uc ON uc.user_id = u.id AND uc.is_default = 1
@@ -1125,12 +1184,16 @@ async def settle_member_balance(group_id: int, user_id: int) -> int:
 
 async def ensure_user_exists(user_id: int, full_name: str = "کاربر", username: str | None = None):
     """اطمینان از وجود داشتن رکورد کاربر در جدول users برای جلوگیری از خطای عدم ذخیره‌سازی یا کلید خارجی"""
+    av, ttl = get_random_fun_profile()
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
-            INSERT INTO users (id, username, full_name, is_active)
-            VALUES (?, ?, ?, 1)
-            ON CONFLICT(id) DO UPDATE SET is_active = 1
-        """, (user_id, username, full_name))
+            INSERT INTO users (id, username, full_name, fun_avatar, fun_title, is_active)
+            VALUES (?, ?, ?, ?, ?, 1)
+            ON CONFLICT(id) DO UPDATE SET
+                is_active = 1,
+                fun_avatar = COALESCE(NULLIF(users.fun_avatar, ''), excluded.fun_avatar),
+                fun_title = COALESCE(NULLIF(users.fun_title, ''), excluded.fun_title)
+        """, (user_id, username, full_name, av, ttl))
         await db.commit()
 
 

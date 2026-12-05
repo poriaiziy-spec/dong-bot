@@ -604,6 +604,7 @@ async def test_all_scenarios():
         assert "overall_stats" in data_json
         assert "daily_quote" in data_json
         assert "bot_username" in data_json
+        assert data_json["user"].get("fun_avatar") and data_json["user"].get("fun_title")
         
         # ۴. آزمون ثبت هزینه از طریق مینی‌اپ
         t_grp_id, _ = await db.create_group("گروه وب‌اپ ☕", user_id)
@@ -858,6 +859,12 @@ async def test_all_scenarios():
         })
         assert prof_ok.status == 200
         assert (await prof_ok.json())["calling_name"] == "پوریا جدید"
+
+        old_title = data_json["user"]["fun_title"]
+        reroll_res = await client.post("/api/app/reroll_profile", json={"user_id": user_id})
+        assert reroll_res.status == 200
+        reroll_json = await reroll_res.json()
+        assert reroll_json["success"] is True and reroll_json["fun_title"] != old_title
 
         # ۷. آزمون ثبت غذای دلخواه در گردونه چی بخوریم
         food_post = await client.post("/api/app/add_food", json={

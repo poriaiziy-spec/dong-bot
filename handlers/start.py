@@ -33,13 +33,17 @@ async def build_main_menu_text(user_id: int, calling_name: str, is_returning: bo
     if grp_cnt > 0 and (cred > 0 or debt > 0):
         status_block += f"\n<i>(در {grp_cnt} گروه • طلب: {format_amount(cred)} | بدهی: {format_amount(debt)})</i>"
 
+    fp = await db.get_user_fun_profile(user_id)
+    fun_line = f"🎭 <b>پروفایل فان شما:</b> {fp['fun_avatar']} {safe(fp['fun_title'])}"
+
     greeting = (
         f"سلام <b>{safe(calling_name)}</b> عزیز! خوش برگشتی به کافه دنگ ☕"
         if is_returning
         else f"سلام <b>{safe(calling_name)}</b> عزیز! به <b>کافه دنگ ☕</b> خوش اومدی"
     )
     return (
-        f"{greeting}\n\n"
+        f"{greeting}\n"
+        f"{fun_line}\n\n"
         f"{status_block}\n\n"
         "💡 <i>نکته سریع: همینجا می‌تونی بگی «پیتزا ۳۵۰ هزار» تا فوری ثبتش کنم، یا از دکمه‌های زیر استفاده کنی:</i>"
     )
@@ -125,9 +129,11 @@ async def handle_start(message: Message, command: CommandObject, state: FSMConte
         if group:
             added, nickname = await db.add_group_member(group["id"], user.id, calling_name)
             members = await db.get_group_members(group["id"])
+            fp = await db.get_user_fun_profile(user.id)
             if added:
                 msg = (
-                    f"🎉 <b>خوش اومدی {safe(calling_name)}! به جمع «{safe(group['title'])}» اضافه شدی</b> ☕\n\n"
+                    f"🎉 <b>خوش اومدی {safe(calling_name)}! به جمع «{safe(group['title'])}» اضافه شدی</b> ☕\n"
+                    f"🎭 <b>پروفایل رندوم و فان شما:</b> {fp['fun_avatar']} {safe(fp['fun_title'])}\n\n"
                     f"👥 تعداد اعضا: {len(members)} نفر. از داشبورد زیر می‌تونی خرج‌ها و حساب‌ها رو ببینی:"
                 )
             else:
@@ -238,16 +244,20 @@ async def handle_name_confirm(callback: CallbackQuery, state: FSMContext):
         if group:
             added, _ = await db.add_group_member(group["id"], user_id, name)
             members = await db.get_group_members(group["id"])
+            fp = await db.get_user_fun_profile(user_id)
             text = (
-                f"🎉 <b>به به جان دلم {safe(name)} قشنگم! صفا آوردی به دورهمی «{safe(group['title'])}»</b> ☕❤️✨\n\n"
+                f"🎉 <b>به به جان دلم {safe(name)} قشنگم! صفا آوردی به دورهمی «{safe(group['title'])}»</b> ☕❤️✨\n"
+                f"🎭 <b>پروفایل فان شما:</b> {fp['fun_avatar']} {safe(fp['fun_title'])}\n\n"
                 f"👥 جمعمون تا الان {len(members)} نفره شده و با اومدنت حسابی قشنگ‌تر شد! بریم تو داشبورد گروه ببینیم چه خبره عزیز دلم:"
             )
             await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb.group_dashboard_keyboard(group["id"], user_id=user_id))
             await db.cleanup_chat_history(callback.bot, user_id, keep_message_id=callback.message.message_id)
             return
-            
+
+    fp = await db.get_user_fun_profile(user_id)
     welcome_text = (
-        f"فدات شم <b>{safe(name)}</b> جانم! از این به بعد دیگه رسماً همراه و کنارت هستم ☕❤️\n\n"
+        f"فدات شم <b>{safe(name)}</b> جانم! از این به بعد دیگه رسماً همراه و کنارت هستم ☕❤️\n"
+        f"🎭 <b>پروفایل فان رندوم شما:</b> {fp['fun_avatar']} {safe(fp['fun_title'])}\n\n"
         "بگو ببینم عزیز دلم، از منوی زیر چه کاری برات انجام بدم؟"
     )
     await callback.message.edit_text(welcome_text, parse_mode="HTML", reply_markup=kb.main_menu_keyboard(user_id))
@@ -444,11 +454,13 @@ async def handle_user_settings(event: Message | CallbackQuery, state: FSMContext
     user_id = event.from_user.id
     calling_name = await db.get_user_calling_name(user_id) or "ثبت نشده"
     prefs = await db.get_user_preferences(user_id)
+    fp = await db.get_user_fun_profile(user_id)
 
     text = (
         f"⚙️ <b>تنظیمات شخصی</b>\n\n"
         f"👤 نام فعلی شما: <b>{safe(calling_name)}</b>\n"
-        "از گزینه‌های زیر می‌تونی پیام صبحگاهی ۹ صبح و اعلان‌های هزینه رو کنترل کنی:"
+        f"🎭 پروفایل فان: <b>{fp['fun_avatar']} {safe(fp['fun_title'])}</b>\n\n"
+        "از گزینه‌های زیر می‌تونی پیام صبحگاهی ۹ صبح، اعلان‌های هزینه و پروفایل فانت رو کنترل کنی:"
     )
     markup = kb.user_settings_keyboard(prefs)
 
@@ -486,6 +498,24 @@ async def handle_toggle_setting(callback: CallbackQuery):
 
     updated_prefs = await db.get_user_preferences(user_id)
     await callback.message.edit_reply_markup(reply_markup=kb.user_settings_keyboard(updated_prefs))
+
+
+@router.callback_query(F.data == "profile:reroll")
+async def handle_reroll_fun_profile(callback: CallbackQuery):
+    """تغییر شانسی پروفایل و لقب فان کاربر"""
+    user_id = callback.from_user.id
+    fp = await db.reroll_user_fun_profile(user_id)
+    calling_name = await db.get_user_calling_name(user_id) or "ثبت نشده"
+    prefs = await db.get_user_preferences(user_id)
+
+    await callback.answer(f"🎲 پروفایل جدیدت: {fp['fun_avatar']} {fp['fun_title']}", show_alert=True)
+    text = (
+        f"⚙️ <b>تنظیمات شخصی</b>\n\n"
+        f"👤 نام فعلی شما: <b>{safe(calling_name)}</b>\n"
+        f"🎭 پروفایل فان: <b>{fp['fun_avatar']} {safe(fp['fun_title'])}</b>\n\n"
+        "از گزینه‌های زیر می‌تونی پیام صبحگاهی ۹ صبح، اعلان‌های هزینه و پروفایل فانت رو کنترل کنی:"
+    )
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb.user_settings_keyboard(prefs))
 
 
 @router.callback_query(F.data == "set:mute_exp")
