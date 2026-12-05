@@ -126,7 +126,7 @@ async def start_health_check_server():
     site = web.TCPSite(runner, "0.0.0.0", port)
     await site.start()
     logger.info(f"🌐 سرور پایش وضعیت (Health Check) روی پورت {port} فعال شد.")
-    return runner
+    return runner, app
 
 async def start_keep_alive_task():
     """
@@ -203,7 +203,7 @@ async def main():
     logger.info("✅ دیتابیس با موفقیت آماده‌سازی شد.")
 
     # سرور سبک وب برای زنده نگه داشتن در هاست‌های ابری
-    web_runner = await start_health_check_server()
+    web_runner, web_app = await start_health_check_server()
 
     # پشتیبانی از پروکسی در صورت نیاز
     session = None
@@ -238,10 +238,13 @@ async def main():
 
     # تنظیم دکمه‌های منو و نام و مشخصات ربات
     try:
+        me = await bot.me()
+        if me and me.username:
+            web_app["bot_username"] = me.username
         await set_bot_commands(bot)
         await bot.set_my_name(name="کافه دنگ ☕")
-        await bot.set_my_description(description="☕ به کافه دنگ خوش اومدی قشنگم!\nمن همراه و پارتنر صمیمی شما برای حساب‌کتاب دنگ‌ها، تسهیم دقیق هزینه‌ها، یادآوری و دورهمی‌های دلنشین هستم ❤️")
-        await bot.set_my_short_description(short_description="کافه دنگ ☕❤️ | پارتنر صمیمی شما در مدیریت دنگ و دورهمی‌ها")
+        await bot.set_my_description(description="☕ به کافه دنگ خوش اومدی!\nهمراه سریع و دقیق شما برای ثبت دنگ‌ها، تسهیم هوشمند هزینه‌ها، یادآوری و تسویه حساب دورهمی‌ها.")
+        await bot.set_my_short_description(short_description="کافه دنگ ☕ | مدیریت سریع دنگ و دورهمی‌ها")
         # تنظیم دکمه منوی چت برای باز کردن مستقیم مینی‌اپ
         from aiogram.types import MenuButtonWebApp, WebAppInfo
         from config import WEB_APP_URL

@@ -31,6 +31,10 @@ class ExpenseEditStates(StatesGroup):
     waiting_for_new_amount = State()
     waiting_for_shares = State()
 
+
+class ExpenseCommentStates(StatesGroup):
+    waiting_for_comment = State()
+
 class ShoppingItemStates(StatesGroup):
     waiting_for_name = State()
     waiting_for_bulk_text = State()

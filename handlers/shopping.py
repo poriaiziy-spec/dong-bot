@@ -969,11 +969,22 @@ async def handle_shopping_buy_notify(callback: CallbackQuery):
         f"🌸 <i>دست خریدار پر برکت و دلش شاد!</i> ❤️"
     )
 
+    notice_markup = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="💬 گذاشتن کامنت", callback_data=f"exp:cmt:{exp_id}:{group_id}"),
+            InlineKeyboardButton(text="🔍 جزئیات هزینه", callback_data=f"exp:view:{exp_id}:{group_id}"),
+        ],
+        [
+            InlineKeyboardButton(text="📊 حساب گروه", callback_data=f"grp:report:{group_id}"),
+            InlineKeyboardButton(text="🔕 بی‌صدا کردن", callback_data="set:mute_exp"),
+        ],
+    ]) if expense else None
+
     sent_count = 0
     for m in members:
         if m["id"] != buyer_id:
             try:
-                await callback.bot.send_message(m["id"], notice_text, parse_mode="HTML")
+                await callback.bot.send_message(m["id"], notice_text, parse_mode="HTML", reply_markup=notice_markup)
                 sent_count += 1
             except Exception:
                 pass

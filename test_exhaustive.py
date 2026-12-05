@@ -482,7 +482,7 @@ async def test_all_scenarios():
         kb.zero_confirm_keyboard(BIG_GRP),
         kb.expense_history_keyboard([{"id": BIG_EXP, "title": "خرید", "amount": BIG_AMT, "settled": 0}], BIG_GRP),
         kb.single_expense_keyboard(BIG_EXP, BIG_GRP, can_edit=False),
-        kb.single_expense_keyboard(BIG_EXP, BIG_GRP, can_edit=True),
+        kb.single_expense_keyboard(BIG_EXP, BIG_GRP, can_edit=True, comment_count=5),
         kb.cancel_keyboard(BIG_GRP),
         kb.food_picker_keyboard(BIG_GRP, 3),
         kb.food_result_keyboard(BIG_GRP),
@@ -535,6 +535,8 @@ async def test_all_scenarios():
             InlineKeyboardButton(text="ویرایش افراد سهیم", callback_data=f"exp:edit_sh:{BIG_EXP}:{BIG_GRP}"),
             InlineKeyboardButton(text="ویرایش پرداخت‌کننده", callback_data=f"exp:edit_pyr:{BIG_EXP}:{BIG_GRP}"),
             InlineKeyboardButton(text="تنظیم پرداخت‌کننده", callback_data=f"exp:set_pyr:{BIG_EXP}:{BIG_GRP}:{BIG_USER}"),
+            InlineKeyboardButton(text="ثبت کامنت", callback_data=f"exp:cmt:{BIG_EXP}:{BIG_GRP}"),
+            InlineKeyboardButton(text="لغو کامنت", callback_data=f"exp:cmt_cancel:{BIG_EXP}:{BIG_GRP}"),
             InlineKeyboardButton(text="به‌روزرسانی سرور", callback_data="admin:server:refresh"),
             InlineKeyboardButton(text="تغییر اکو", callback_data="admin:server:toggle_eco")
         ]]),
@@ -601,6 +603,7 @@ async def test_all_scenarios():
         assert "groups" in data_json
         assert "overall_stats" in data_json
         assert "daily_quote" in data_json
+        assert "bot_username" in data_json
         
         # ۴. آزمون ثبت هزینه از طریق مینی‌اپ
         t_grp_id, _ = await db.create_group("گروه وب‌اپ ☕", user_id)
@@ -620,6 +623,25 @@ async def test_all_scenarios():
         assert exp_json["success"] is True
         assert exp_json["expense_id"] > 0
         t_exp_id = exp_json["expense_id"]
+
+        # آزمون رد ثبت هزینه با جمع سهم نامتوازن یا منفی
+        exp_mismatch = await client.post("/api/app/add_expense", json={
+            "group_id": t_grp_id,
+            "payer_id": user_id,
+            "title": "هزینه نامتوازن",
+            "amount": 200000,
+            "shares": {str(user_id): 50000, str(u2_id): 50000}
+        })
+        assert exp_mismatch.status == 400
+
+        exp_negative = await client.post("/api/app/add_expense", json={
+            "group_id": t_grp_id,
+            "payer_id": user_id,
+            "title": "هزینه منفی",
+            "amount": 100000,
+            "shares": {str(user_id): -10000, str(u2_id): 110000}
+        })
+        assert exp_negative.status == 400
 
         # آزمون ویرایش هزینه، افراد سهیم و پرداخت‌کننده از طریق مینی‌اپ
         exp_edit_post = await client.post("/api/app/edit_expense", json={
@@ -649,6 +671,34 @@ async def test_all_scenarios():
         exp_custom_chk = await db.get_expense_by_id(t_exp_id, t_grp_id)
         assert exp_custom_chk["title"] == "پیتزا مخصوص دو نفره"
         assert exp_custom_chk["amount"] == 300000
+
+        # آزمون ثبت، نمایش و حذف کامنت روی هزینه از مینی‌اپ
+        cmt_bad = await client.post("/api/app/add_comment", json={
+            "expense_id": t_exp_id,
+            "group_id": t_grp_id,
+            "user_id": u2_id,
+            "comment_text": "   "
+        })
+        assert cmt_bad.status == 400
+
+        cmt_ok = await client.post("/api/app/add_comment", json={
+            "expense_id": t_exp_id,
+            "group_id": t_grp_id,
+            "user_id": u2_id,
+            "comment_text": "خیلی عالی بود دمت گرم"
+        })
+        assert cmt_ok.status == 200
+        cmt_id = (await cmt_ok.json())["comment_id"]
+
+        data_with_cmt = await (await client.get(f"/api/app/user_data?user_id={user_id}")).json()
+        target_exp_ui = next(e for e in data_with_cmt["groups"][0]["expenses"] if e["id"] == t_exp_id)
+        assert len(target_exp_ui["comments"]) == 1 and target_exp_ui["comments"][0]["comment_text"] == "خیلی عالی بود دمت گرم"
+
+        cmt_del_wrong = await client.post("/api/app/delete_comment", json={"comment_id": cmt_id, "user_id": user_id})
+        assert cmt_del_wrong.status == 404
+        cmt_del_ok = await client.post("/api/app/delete_comment", json={"comment_id": cmt_id, "user_id": u2_id})
+        assert cmt_del_ok.status == 200
+        assert len(await db.get_expense_comments(t_exp_id)) == 0
 
         pref_res = await client.post("/api/app/update_preferences", json={
             "user_id": user_id,
@@ -756,14 +806,58 @@ async def test_all_scenarios():
         notify_json = await notify_res.json()
         assert notify_json["success"] is True
         
-        # ۶. آزمون ثبت کارت از مینی‌اپ
+        # ۶. آزمون ثبت کارت، انتخاب کارت اصلی و حذف کارت از مینی‌اپ
         card_post = await client.post("/api/app/add_card", json={
             "user_id": user_id,
             "card_number": "5022291012345678",
             "bank_name": "پاسارگاد"
         })
         assert card_post.status == 200
-        assert (await card_post.json())["success"] is True
+        card_1_res = await card_post.json()
+        assert card_1_res["success"] is True
+
+        card2_post = await client.post("/api/app/add_card", json={
+            "user_id": user_id,
+            "card_number": "6219861012345678",
+            "bank_name": "سامان"
+        })
+        assert card2_post.status == 200
+        card2_id = (await card2_post.json())["card_id"]
+
+        def_res = await client.post("/api/app/set_default_card", json={
+            "user_id": user_id,
+            "card_id": card2_id
+        })
+        assert def_res.status == 200
+        assert (await def_res.json())["success"] is True
+        cards_after_def = (await (await client.get(f"/api/app/user_data?user_id={user_id}")).json())["cards"]
+        assert any(c["id"] == card2_id and c["is_default"] == 1 for c in cards_after_def)
+
+        del_card_res = await client.post("/api/app/delete_card", json={
+            "user_id": user_id,
+            "card_id": card2_id
+        })
+        assert del_card_res.status == 200
+        assert (await del_card_res.json())["success"] is True
+        del_card_missing = await client.post("/api/app/delete_card", json={
+            "user_id": user_id,
+            "card_id": card2_id
+        })
+        assert del_card_missing.status == 404
+
+        # ۶.۵. آزمون تغییر نام نمایشی پروفایل از مینی‌اپ
+        prof_bad = await client.post("/api/app/update_profile", json={
+            "user_id": user_id,
+            "calling_name": "1234"
+        })
+        assert prof_bad.status == 400
+
+        prof_ok = await client.post("/api/app/update_profile", json={
+            "user_id": user_id,
+            "calling_name": "پوریا جدید"
+        })
+        assert prof_ok.status == 200
+        assert (await prof_ok.json())["calling_name"] == "پوریا جدید"
 
         # ۷. آزمون ثبت غذای دلخواه در گردونه چی بخوریم
         food_post = await client.post("/api/app/add_food", json={
@@ -887,6 +981,10 @@ async def test_all_scenarios():
         # درج غذای سفارشی
         food_id1 = await db.add_custom_food(sync_grp_id, 8888, "میرزا قاسمی", "traditional", "🍆", "شمالی اصیل")
 
+        # درج هزینه و کامنت روی آن برای بررسی بکاپ و بازیابی ابری
+        sync_exp_id = await db.add_expense(sync_grp_id, 8888, "ناهار", 120000, {8888: 120000})
+        await db.add_expense_comment(sync_exp_id, sync_grp_id, 8888, "تست همگام‌سازی کامنت")
+
         # اجرای پشتیبان‌گیری در کلاد
         backup_res = await cloud_db_sync.backup_to_cloud()
         assert backup_res is True, "Backup to cloud should succeed"
@@ -933,6 +1031,19 @@ async def test_all_scenarios():
         assert restored_foods[0]["name"] == "میرزا قاسمی"
         assert restored_foods[0]["category"] == "traditional"
 
+        restored_comments = await db.get_expense_comments(sync_exp_id)
+        assert len(restored_comments) == 1 and restored_comments[0]["comment_text"] == "تست همگام‌سازی کامنت"
+
+        # تست قفل توزیع‌شده پیام صبحگاهی بین دو سرور
+        assert (await cloud_db_sync.claim_daily_quote_slot("2026-12-05")) is True
+        async def mock_lock_conflict(endpoint, payload=None, method="GET"):
+            if method == "GET":
+                return {"content": base64.b64encode(json.dumps({"date": "2026-12-05"}).encode()).decode(), "sha": "s1"}
+            return {"_error_code": 409, "_error_msg": "conflict"}
+        cloud_db_sync._github_api_request = mock_lock_conflict
+        assert (await cloud_db_sync.claim_daily_quote_slot("2026-12-05")) is False
+        assert (await cloud_db_sync.claim_daily_quote_slot("2026-12-06")) is False
+
         print("✅ آزمون جامع بکاپ و بازیابی ابری اقلام لیست خرید و غذاهای سفارشی با موفقیت ۱۰۰٪ پاس شد.")
     finally:
         cloud_db_sync._github_api_request = orig_req
@@ -952,7 +1063,7 @@ async def test_all_scenarios():
     print("\n--- [بخش ۱۱] آزمون ثبت سریع متنی، تسهیم ضریبی، تنظیمات و نام‌های جدید ---")
     from helpers import parse_quick_expense_text, compute_weighted_shares
     from name_utils import is_valid_user_name
-    from notifications import notify_expense_event
+    from notifications import notify_expense_event, notify_expense_comment
 
     p1 = parse_quick_expense_text("شام ۳۵۰ هزار")
     assert p1 and p1["title"] == "شام" and p1["amount"] == 350000
@@ -995,22 +1106,39 @@ async def test_all_scenarios():
 
         ux_gid, _ = await db.create_group("تست فرندلی", 501)
         await db.add_group_member(ux_gid, 502)
-        await db.add_expense(ux_gid, 501, "شام", 100000, {501: 50000, 502: 50000})
+        ux_exp_id = await db.add_expense(ux_gid, 501, "شام", 100000, {501: 50000, 502: 50000})
 
         class MockBot:
             def __init__(self):
                 self.sent = []
             async def send_message(self, chat_id, text, **kwargs):
-                self.sent.append((chat_id, text))
+                self.sent.append((chat_id, text, kwargs.get("reply_markup")))
 
         mb = MockBot()
-        cnt = await notify_expense_event("added", ux_gid, 501, "شام", 100000, 501, {501: 50000, 502: 50000}, bot=mb)
+        cnt = await notify_expense_event("added", ux_gid, 501, "شام", 100000, 501, {501: 50000, 502: 50000}, bot=mb, expense_id=ux_exp_id)
         assert cnt == 1 and len(mb.sent) == 1 and mb.sent[0][0] == 502
+        notif_cbs = [btn.callback_data for row in mb.sent[0][2].inline_keyboard for btn in row]
+        assert f"exp:cmt:{ux_exp_id}:{ux_gid}" in notif_cbs
+
+        # آزمون ثبت کامنت و ارسال نوتیفیکیشن کامنت به پرداخت‌کننده / اعضای درگیر
+        cmt_text = "چرا نوشابه دو تا حساب شده؟"
+        c_id = await db.add_expense_comment(ux_exp_id, ux_gid, 502, cmt_text)
+        assert c_id is not None
+        mb_cmt = MockBot()
+        cnt_cmt = await notify_expense_comment(ux_exp_id, ux_gid, 502, cmt_text, bot=mb_cmt)
+        assert cnt_cmt == 1 and len(mb_cmt.sent) == 1 and mb_cmt.sent[0][0] == 501
+        assert cmt_text in mb_cmt.sent[0][1]
+        cmt_cbs = [btn.callback_data for row in mb_cmt.sent[0][2].inline_keyboard for btn in row]
+        assert f"exp:cmt:{ux_exp_id}:{ux_gid}" in cmt_cbs
 
         await db.set_user_preference(502, "notify_expenses", False)
         mb2 = MockBot()
-        cnt2 = await notify_expense_event("added", ux_gid, 501, "شام ۲", 80000, 501, {501: 40000, 502: 40000}, bot=mb2)
+        cnt2 = await notify_expense_event("added", ux_gid, 501, "شام ۲", 80000, 501, {501: 40000, 502: 40000}, bot=mb2, expense_id=ux_exp_id)
         assert cnt2 == 0 and len(mb2.sent) == 0
+
+        await db.set_user_preference(501, "notify_expenses", False)
+        mb_cmt2 = MockBot()
+        assert (await notify_expense_comment(ux_exp_id, ux_gid, 502, "کامنت بی‌صدا", bot=mb_cmt2)) == 0
 
         bal = await db.get_user_overall_balance(501)
         assert bal["net_total"] == 50000 and bal["groups_count"] == 1

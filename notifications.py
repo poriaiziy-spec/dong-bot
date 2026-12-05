@@ -88,6 +88,76 @@ def _build_expense_notice_text(
         )
 
 
+async def _resolve_member_name(uid: int, member_map: dict[int, dict]) -> str:
+    """دریافت نام نمایشی خوانا برای عضو در اعلان‌ها"""
+    calling = await db.get_user_calling_name(uid)
+    if calling:
+        return calling
+    m = member_map.get(uid)
+    if m:
+        return m.get("display_name") or m.get("nickname") or m.get("full_name") or "هم‌گروهی"
+    return "هم‌گروهی"
+
+
+async def _dispatch_notifications(
+    tasks_data: list[tuple[int, str]],
+    buttons: list[list[tuple[str, str]]],
+    bot=None,
+) -> int:
+    """ارسال موازی اعلان‌ها به کاربران از طریق بات Aiogram یا HTTP API"""
+    if not tasks_data:
+        return 0
+
+    aiogram_markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=txt, callback_data=cb) for txt, cb in row]
+            for row in buttons
+        ]
+    )
+    json_markup = {
+        "inline_keyboard": [
+            [{"text": txt, "callback_data": cb} for txt, cb in row]
+            for row in buttons
+        ]
+    }
+
+    if bot is not None:
+        async def _send_via_bot(uid: int, txt: str) -> bool:
+            try:
+                await bot.send_message(uid, txt, parse_mode="HTML", reply_markup=aiogram_markup)
+                return True
+            except Exception as exc:
+                logger.debug(f"Notify skipped for {uid}: {exc}")
+                return False
+
+        results = await asyncio.gather(*[_send_via_bot(u, t) for u, t in tasks_data], return_exceptions=True)
+        return sum(1 for r in results if r is True)
+
+    api_url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    timeout = aiohttp.ClientTimeout(total=2.5)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async def _send_via_http(uid: int, txt: str) -> bool:
+                try:
+                    payload = {
+                        "chat_id": uid,
+                        "text": txt,
+                        "parse_mode": "HTML",
+                        "reply_markup": json_markup,
+                    }
+                    async with session.post(api_url, json=payload) as resp:
+                        return resp.status == 200
+                except Exception as exc:
+                    logger.debug(f"HTTP notify skipped for {uid}: {exc}")
+                    return False
+
+            results = await asyncio.gather(*[_send_via_http(u, t) for u, t in tasks_data], return_exceptions=True)
+            return sum(1 for r in results if r is True)
+    except Exception as exc:
+        logger.debug(f"Notify session error: {exc}")
+        return 0
+
+
 async def notify_expense_event(
     event_type: str,
     group_id: int,
@@ -97,10 +167,11 @@ async def notify_expense_event(
     payer_id: int,
     shares: dict[int, int] | None = None,
     bot=None,
+    expense_id: int | None = None,
 ) -> int:
     """
     اطلاع‌رسانی خودکار و محترمانه به اعضای درگیر در هزینه (به جز ثبت‌کننده/ویرایش‌کننده)
-    با احترام به تنظیمات بی‌صدا بودن اعلان کاربر.
+    با احترام به تنظیمات بی‌صدا بودن اعلان کاربر و امکان ثبت کامنت روی هزینه.
     """
     if not bot and not BOT_TOKEN:
         return 0
@@ -115,15 +186,8 @@ async def notify_expense_event(
 
     tone = await db.get_group_tone(group_id)
     member_map = {m["id"]: m for m in members}
-
-    def _name_of(uid: int) -> str:
-        m = member_map.get(uid)
-        if m:
-            return m.get("display_name") or m.get("nickname") or m.get("full_name") or "هم‌گروهی"
-        return "هم‌گروهی"
-
-    actor_name = await db.get_user_calling_name(actor_id) or _name_of(actor_id)
-    payer_name = await db.get_user_calling_name(payer_id) or _name_of(payer_id)
+    actor_name = await _resolve_member_name(actor_id, member_map)
+    payer_name = await _resolve_member_name(payer_id, member_map)
 
     shares_map = {int(k): int(v) for k, v in (shares or {}).items()}
     candidate_ids = (set(shares_map.keys()) | {payer_id}) - {actor_id}
@@ -151,59 +215,81 @@ async def notify_expense_event(
         )
         tasks_data.append((uid, msg_text))
 
-    if not tasks_data:
+    buttons: list[list[tuple[str, str]]] = []
+    if expense_id and event_type != "deleted":
+        buttons.append([
+            ("💬 گذاشتن کامنت", f"exp:cmt:{expense_id}:{group_id}"),
+            ("🔍 جزئیات هزینه", f"exp:view:{expense_id}:{group_id}"),
+        ])
+    buttons.append([
+        ("📊 حساب گروه", f"grp:report:{group_id}"),
+        ("🔕 بی‌صدا کردن", "set:mute_exp"),
+    ])
+    return await _dispatch_notifications(tasks_data, buttons, bot=bot)
+
+
+async def notify_expense_comment(
+    expense_id: int,
+    group_id: int,
+    commenter_id: int,
+    comment_text: str,
+    bot=None,
+) -> int:
+    """اطلاع‌رسانی کامنت جدید به پرداخت‌کننده و اعضای سهیم در هزینه"""
+    if not bot and not BOT_TOKEN:
         return 0
 
-    aiogram_markup = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="📊 حساب گروه", callback_data=f"grp:report:{group_id}"),
-            InlineKeyboardButton(text="🔕 بی‌صدا کردن", callback_data="set:mute_exp"),
-        ]
-    ])
-    json_markup = {
-        "inline_keyboard": [
-            [
-                {"text": "📊 حساب گروه", "callback_data": f"grp:report:{group_id}"},
-                {"text": "🔕 بی‌صدا کردن", "callback_data": "set:mute_exp"},
-            ]
-        ]
-    }
+    group = await db.get_group_by_id(group_id)
+    expense = await db.get_expense_by_id(expense_id, group_id)
+    if not group or not expense:
+        return 0
 
-    sent_count = 0
+    members = await db.get_group_members(group_id)
+    if not members:
+        return 0
 
-    if bot is not None:
-        async def _send_via_bot(uid: int, txt: str) -> bool:
-            try:
-                await bot.send_message(uid, txt, parse_mode="HTML", reply_markup=aiogram_markup)
-                return True
-            except Exception as exc:
-                logger.debug(f"Expense notify skipped for {uid}: {exc}")
-                return False
+    tone = await db.get_group_tone(group_id)
+    member_map = {m["id"]: m for m in members}
+    commenter_name = await _resolve_member_name(commenter_id, member_map)
 
-        results = await asyncio.gather(*[_send_via_bot(u, t) for u, t in tasks_data], return_exceptions=True)
-        sent_count = sum(1 for r in results if r is True)
+    share_ids = {int(s["user_id"]) for s in expense.get("shares", [])}
+    candidate_ids = (share_ids | {int(expense["payer_id"])}) - {commenter_id}
+    recipient_ids = [uid for uid in candidate_ids if uid in member_map]
+    if not recipient_ids:
+        return 0
+
+    g_title = safe(group["title"])
+    exp_title = safe(expense["title"])
+    amt_str = format_amount(expense["amount"])
+    if tone == "formal":
+        header = f"💬 <b>یادداشت جدید روی هزینه «{exp_title}»</b>"
+    elif tone == "toxic":
+        header = f"💬 <b>کامنت جدید رو خرج «{exp_title}»!</b>"
     else:
-        api_url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-        timeout = aiohttp.ClientTimeout(total=2.5)
-        try:
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                async def _send_via_http(uid: int, txt: str) -> bool:
-                    try:
-                        payload = {
-                            "chat_id": uid,
-                            "text": txt,
-                            "parse_mode": "HTML",
-                            "reply_markup": json_markup,
-                        }
-                        async with session.post(api_url, json=payload) as resp:
-                            return resp.status == 200
-                    except Exception as exc:
-                        logger.debug(f"HTTP expense notify skipped for {uid}: {exc}")
-                        return False
+        header = f"💬 <b>کامنت جدید روی هزینه «{exp_title}»</b> ☕"
 
-                results = await asyncio.gather(*[_send_via_http(u, t) for u, t in tasks_data], return_exceptions=True)
-                sent_count = sum(1 for r in results if r is True)
-        except Exception as exc:
-            logger.debug(f"Expense notify session error: {exc}")
+    msg_text = (
+        f"{header}\n"
+        f"👥 گروه: <b>«{g_title}»</b> • 💰 <b>{amt_str}</b>\n\n"
+        f"🗣️ <b>{safe(commenter_name)}:</b>\n"
+        f"<i>«{safe(comment_text)}»</i>"
+    )
 
-    return sent_count
+    tasks_data = []
+    for uid in recipient_ids:
+        prefs = await db.get_user_preferences(uid)
+        if not prefs.get("notify_expenses", True):
+            continue
+        tasks_data.append((uid, msg_text))
+
+    buttons = [
+        [
+            ("💬 پاسخ / کامنت جدید", f"exp:cmt:{expense_id}:{group_id}"),
+            ("🔍 جزئیات و کامنت‌ها", f"exp:view:{expense_id}:{group_id}"),
+        ],
+        [
+            ("📊 حساب گروه", f"grp:report:{group_id}"),
+            ("🔕 بی‌صدا کردن", "set:mute_exp"),
+        ],
+    ]
+    return await _dispatch_notifications(tasks_data, buttons, bot=bot)

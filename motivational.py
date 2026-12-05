@@ -109,6 +109,10 @@ async def broadcast_daily_quote(bot: Bot) -> int:
     if not user_ids:
         return 0
 
+    from cloud_db_sync import claim_daily_quote_slot
+    if not await claim_daily_quote_slot(today_str):
+        return 0
+
     quote_idx, quote = await get_daily_quote_unique()
     text = format_cafe_quote_message(quote)
     markup = quote_dismiss_keyboard()

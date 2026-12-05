@@ -6,7 +6,7 @@ from aiogram.fsm.state import default_state
 
 import database as db
 import keyboards as kb
-from states import ExpenseCreationStates, ExpenseEditStates, QuickExpenseStates
+from states import ExpenseCreationStates, ExpenseEditStates, QuickExpenseStates, ExpenseCommentStates
 from helpers import (
     clean_amount_input,
     format_amount,
@@ -17,7 +17,7 @@ from helpers import (
     compute_weighted_shares,
     parse_quick_expense_text,
 )
-from notifications import notify_expense_event
+from notifications import notify_expense_event, notify_expense_comment
 from tones import (
     msg_expense_title_prompt,
     msg_expense_amount_prompt,
@@ -539,12 +539,12 @@ async def handle_custom_amounts_input(message: Message, state: FSMContext):
         await message.answer("⚠️ حداقل یک نفر باید سهم بیشتر از صفر داشته باشد.")
         return
 
-    await db.add_expense(group_id, payer_id, title, amount, shares_dict)
+    exp_id = await db.add_expense(group_id, payer_id, title, amount, shares_dict)
     if data.get("from_shopping_list"):
         await db.clear_group_shopping_items(group_id)
     await state.clear()
 
-    await notify_expense_event("added", group_id, message.from_user.id, title, amount, payer_id, shares_dict, bot=message.bot)
+    await notify_expense_event("added", group_id, message.from_user.id, title, amount, payer_id, shares_dict, bot=message.bot, expense_id=exp_id)
 
     await db.cleanup_chat_history(message.bot, message.from_user.id)
     payer = next((m for m in members if m["id"] == payer_id), None)
@@ -622,13 +622,13 @@ async def save_expense_final(callback: CallbackQuery, state: FSMContext):
         for i, uid in enumerate(selected_ids):
             shares_dict[uid] = base_share + (remainder if i == 0 else 0)
         
-    await db.add_expense(group_id, payer_id, title, amount, shares_dict)
+    exp_id = await db.add_expense(group_id, payer_id, title, amount, shares_dict)
     if data.get("from_shopping_list"):
         await db.clear_group_shopping_items(group_id)
     await state.clear()
 
     # ارسال اعلان زنده به اعضای درگیر
-    await notify_expense_event("added", group_id, callback.from_user.id, title, amount, payer_id, shares_dict, bot=callback.bot)
+    await notify_expense_event("added", group_id, callback.from_user.id, title, amount, payer_id, shares_dict, bot=callback.bot, expense_id=exp_id)
     
     members = await db.get_group_members(group_id)
     payer = next((m for m in members if m["id"] == payer_id), None)
@@ -733,20 +733,166 @@ async def handle_view_single_expense(callback: CallbackQuery, state: FSMContext 
 
     calling_name = await db.get_user_calling_name(callback.from_user.id) or "جان دلم"
     status = "تسویه شده ✅" if is_settled else "فعال در دوره جاری ⏳"
+    comments = expense.get("comments")
+    if comments is None:
+        comments = await db.get_expense_comments(exp_id)
+
+    comments_text = ""
+    if comments:
+        comments_lines = "\n".join(
+            f"  • <b>{safe(c.get('author_name') or 'عضو')}:</b> {safe(c['comment_text'])}"
+            for c in comments[-10:]
+        )
+        comments_text = f"\n💬 <b>کامنت‌ها ({len(comments)}):</b>\n{comments_lines}\n"
+
     text = (
         f"🔍 <b>جزئیات این هزینه برای شما، {safe(calling_name)} جانم:</b> ☕❤️\n\n"
         f"🏷️ بابت: <b>{safe(expense['title'])}</b>\n"
         f"💰 مبلغ: <b>{format_amount(expense['amount'])}</b>\n"
-        f"👤 پرداخت‌کننده: <b>{expense.get('payer_name', 'نامشخص')}</b>\n"
+        f"👤 پرداخت‌کننده: <b>{safe(expense.get('payer_name', 'نامشخص'))}</b>\n"
         f"{shares_text}"
+        f"{comments_text}"
         f"📅 تاریخ: {expense.get('created_at', '')}\n"
         f"📊 وضعیت: <b>{status}</b>\n"
     )
     await callback.message.edit_text(
         text,
         parse_mode="HTML",
-        reply_markup=kb.single_expense_keyboard(exp_id, group_id, can_edit=can_edit)
+        reply_markup=kb.single_expense_keyboard(exp_id, group_id, can_edit=can_edit, comment_count=len(comments))
     )
+
+
+@router.callback_query(F.data.startswith("exp:cmt:"))
+async def handle_start_expense_comment(callback: CallbackQuery, state: FSMContext):
+    """شروع ثبت کامنت روی یک هزینه (از زیر نوتیفیکیشن یا صفحه جزئیات هزینه)"""
+    parts = callback.data.split(":")
+    exp_id = int(parts[2])
+    group_id = int(parts[3])
+
+    group = await db.get_group_by_id(group_id)
+    if not group:
+        await callback.answer("گروه یافت نشد!", show_alert=True)
+        return
+
+    expense = await db.get_expense_by_id(exp_id, group_id)
+    if not expense:
+        await callback.answer("⚠️ این هزینه دیگر وجود ندارد یا حذف شده است.", show_alert=True)
+        return
+
+    members = await db.get_group_members(group_id)
+    is_authorized = (
+        callback.from_user.id == group["created_by"]
+        or expense.get("payer_id") == callback.from_user.id
+        or any(m["id"] == callback.from_user.id for m in members)
+    )
+    if not is_authorized:
+        await callback.answer("⚠️ فقط اعضای این گروه می‌توانند روی هزینه کامنت بگذارند.", show_alert=True)
+        return
+
+    await state.clear()
+    comments = expense.get("comments") or []
+    existing_block = ""
+    if comments:
+        lines = "\n".join(
+            f"  • <b>{safe(c.get('author_name') or 'عضو')}:</b> {safe(c['comment_text'])}"
+            for c in comments[-8:]
+        )
+        existing_block = f"\n📜 <b>کامنت‌های قبلی ({len(comments)}):</b>\n{lines}\n"
+
+    calling_name = await db.get_user_calling_name(callback.from_user.id) or "رفیق"
+    prompt_text = (
+        f"💬 <b>ثبت کامنت روی هزینه «{safe(expense['title'])}»</b>\n"
+        f"💰 مبلغ: <b>{format_amount(expense['amount'])}</b> • 👥 گروه: <b>«{safe(group['title'])}»</b>\n"
+        f"{existing_block}\n"
+        f"{safe(calling_name)} جان، نظرت یا یادداشتت رو به صورت متن همینجا بفرست تا به بقیه اطلاع داده بشه:"
+    )
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="❌ انصراف", callback_data=f"exp:cmt_cancel:{exp_id}:{group_id}")]
+    ])
+    sent = await callback.message.answer(prompt_text, parse_mode="HTML", reply_markup=markup)
+    await state.set_state(ExpenseCommentStates.waiting_for_comment)
+    await state.update_data(
+        comment_exp_id=exp_id,
+        comment_group_id=group_id,
+        comment_prompt_msg_id=sent.message_id,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("exp:cmt_cancel:"))
+async def handle_cancel_expense_comment(callback: CallbackQuery, state: FSMContext):
+    """انصراف از نوشتن کامنت بدون پاک کردن کارت نوتیفیکیشن اصلی"""
+    await state.clear()
+    await callback.answer("ثبت کامنت لغو شد")
+    try:
+        await callback.message.delete()
+    except Exception:
+        try:
+            await callback.message.edit_text("❌ ثبت کامنت لغو شد.")
+        except Exception:
+            pass
+
+
+@router.message(ExpenseCommentStates.waiting_for_comment)
+async def handle_expense_comment_input(message: Message, state: FSMContext):
+    """ذخیره متن کامنت کاربر روی هزینه و ارسال اعلان آن به اعضای درگیر"""
+    user_id = message.from_user.id
+    data = await state.get_data()
+    exp_id = data.get("comment_exp_id")
+    group_id = data.get("comment_group_id")
+    prompt_msg_id = data.get("comment_prompt_msg_id")
+
+    if not exp_id or not group_id:
+        await state.clear()
+        await message.answer("⚠️ اطلاعات هزینه برای ثبت کامنت منقضی شده است.", reply_markup=kb.main_menu_keyboard(user_id))
+        return
+
+    raw_text = (message.text or "").strip()
+    if not raw_text:
+        await message.answer("⚠️ لطفاً کامنت خود را به صورت متن ارسال کنید یا دکمه انصراف را بزنید.")
+        return
+
+    comment_text = raw_text[:500]
+    expense = await db.get_expense_by_id(exp_id, group_id)
+    if not expense:
+        await state.clear()
+        await message.answer("⚠️ این هزینه دیگر در دسترس نیست یا حذف شده است.", reply_markup=kb.main_menu_keyboard(user_id))
+        return
+
+    comment_id = await db.add_expense_comment(exp_id, group_id, user_id, comment_text)
+    await state.clear()
+
+    if prompt_msg_id:
+        try:
+            await message.bot.delete_message(chat_id=message.chat.id, message_id=prompt_msg_id)
+        except Exception:
+            pass
+    try:
+        await message.delete()
+    except Exception:
+        pass
+
+    if not comment_id:
+        await message.answer("⚠️ خطا در ذخیره کامنت! لطفاً دوباره امتحان کنید.", reply_markup=kb.main_menu_keyboard(user_id))
+        return
+
+    sent_notifs = await notify_expense_comment(exp_id, group_id, user_id, comment_text, bot=message.bot)
+    notif_note = f"\n📨 به <b>{sent_notifs} نفر</b> از اعضای درگیر اطلاع‌رسانی شد." if sent_notifs > 0 else ""
+
+    confirm_text = (
+        f"✅ <b>کامنت شما روی هزینه «{safe(expense['title'])}» ثبت شد!</b> 💬✨\n\n"
+        f"🗣️ <b>کامنت شما:</b> «{safe(comment_text)}»"
+        f"{notif_note}"
+    )
+    markup = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="💬 کامنت جدید", callback_data=f"exp:cmt:{exp_id}:{group_id}"),
+            InlineKeyboardButton(text="🔍 مشاهده جزئیات و کامنت‌ها", callback_data=f"exp:view:{exp_id}:{group_id}"),
+        ],
+        [InlineKeyboardButton(text="🏠 منوی اصلی", callback_data="nav:main")],
+    ])
+    sent = await message.answer(confirm_text, parse_mode="HTML", reply_markup=markup)
+    await db.record_chat_message(user_id, sent.message_id)
 
 
 @router.callback_query(F.data.startswith("exp:edit_amt:"))
@@ -917,7 +1063,7 @@ async def handle_done_edit_expense_share(callback: CallbackQuery, state: FSMCont
     updated_exp = await db.get_expense_by_id(exp_id, group_id)
     if updated_exp:
         sh_map = {s["user_id"]: s["share_amount"] for s in updated_exp.get("shares", [])}
-        await notify_expense_event("updated", group_id, callback.from_user.id, updated_exp["title"], updated_exp["amount"], updated_exp["payer_id"], sh_map, bot=callback.bot)
+        await notify_expense_event("updated", group_id, callback.from_user.id, updated_exp["title"], updated_exp["amount"], updated_exp["payer_id"], sh_map, bot=callback.bot, expense_id=exp_id)
 
     await callback.answer("✅ افراد سهیم با موفقیت تغییر کردند و دنگ مجدداً محاسبه شد! 🌸", show_alert=True)
     await handle_view_single_expense(callback, state=None)
@@ -1001,7 +1147,7 @@ async def handle_set_expense_payer(callback: CallbackQuery, state: FSMContext):
     updated_exp = await db.get_expense_by_id(exp_id, group_id)
     if updated_exp:
         sh_map = {s["user_id"]: s["share_amount"] for s in updated_exp.get("shares", [])}
-        await notify_expense_event("updated", group_id, callback.from_user.id, updated_exp["title"], updated_exp["amount"], updated_exp["payer_id"], sh_map, bot=callback.bot)
+        await notify_expense_event("updated", group_id, callback.from_user.id, updated_exp["title"], updated_exp["amount"], updated_exp["payer_id"], sh_map, bot=callback.bot, expense_id=exp_id)
 
     await callback.answer("✅ پرداخت‌کننده هزینه با موفقیت تغییر کرد و دنگ‌ها مجدداً محاسبه شدند! 🌸", show_alert=True)
     await handle_view_single_expense(callback, state=None)
@@ -1060,7 +1206,7 @@ async def handle_expense_new_amount_input(message: Message, state: FSMContext):
     expense = await db.get_expense_by_id(exp_id, group_id)
     if expense:
         sh_map = {s["user_id"]: s["share_amount"] for s in expense.get("shares", [])}
-        await notify_expense_event("updated", group_id, user_id, expense["title"], expense["amount"], expense["payer_id"], sh_map, bot=message.bot)
+        await notify_expense_event("updated", group_id, user_id, expense["title"], expense["amount"], expense["payer_id"], sh_map, bot=message.bot, expense_id=exp_id)
     group = await db.get_group_by_id(group_id)
     is_settled = bool(expense.get("settled")) if expense else False
     members = await db.get_group_members(group_id)
@@ -1163,11 +1309,11 @@ async def handle_quick_expense_confirm_go(callback: CallbackQuery, state: FSMCon
     remainder = amount % count
     shares_dict = {m["id"]: base_share + (remainder if i == 0 else 0) for i, m in enumerate(members)}
 
-    await db.add_expense(group_id, payer_id, title, amount, shares_dict)
+    exp_id = await db.add_expense(group_id, payer_id, title, amount, shares_dict)
     await state.clear()
     await callback.answer("✅ ثبت شد!")
 
-    await notify_expense_event("added", group_id, payer_id, title, amount, payer_id, shares_dict, bot=callback.bot)
+    await notify_expense_event("added", group_id, payer_id, title, amount, payer_id, shares_dict, bot=callback.bot, expense_id=exp_id)
 
     tone = await db.get_group_tone(group_id)
     payer = next((m for m in members if m["id"] == payer_id), None)

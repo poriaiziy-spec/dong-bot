@@ -23,6 +23,7 @@ else:
 
 GITHUB_REPO = "poriaiziy-spec/dong-bot"
 BACKUP_FILE_PATH = "data/cloud_db.json"
+DAILY_QUOTE_LOCK_PATH = "data/daily_quote_lock.json"
 BACKUP_BRANCH = "db-storage"
 
 _backup_lock = asyncio.Lock()
@@ -86,6 +87,7 @@ async def _do_backup(is_reset: bool = False) -> bool:
                 "user_cards",
                 "shopping_items",
                 "custom_foods",
+                "expense_comments",
             ]:
                 try:
                     async with db.execute(f"SELECT * FROM {table}") as cursor:
@@ -125,7 +127,7 @@ async def _do_backup(is_reset: bool = False) -> bool:
                         dump[tbl] = cloud_rows
 
                 if db_is_empty:
-                    for tbl in ["shopping_items", "custom_foods"]:
+                    for tbl in ["shopping_items", "custom_foods", "expense_comments"]:
                         cloud_rows = prev_dump.get(tbl, [])
                         if len(cloud_rows) > 0 and len(dump.get(tbl, [])) == 0:
                             logger.warning(f"🛡️ گارد ضد پاکسازی فعال شد: جدول {tbl} از کلاد {len(cloud_rows)} رکورد داشت و حفظ شد.")
@@ -195,6 +197,51 @@ async def backup_to_cloud(is_reset: bool = False) -> bool:
 
     async with _backup_lock:
         return await _do_backup(is_reset=is_reset)
+
+
+async def claim_daily_quote_slot(date_str: str) -> bool:
+    """
+    قفل توزیع‌شده ابری با کنترل همروندی GitHub SHA:
+    اگر چند سرور همزمان روی یک ریپازیتوری اجرا شوند، فقط یکی مجوز ارسال پیام ۹ صبح را می‌گیرد.
+    """
+    if not GITHUB_TOKEN:
+        return True
+    try:
+        existing = await _github_api_request(f"/contents/{DAILY_QUOTE_LOCK_PATH}?ref={BACKUP_BRANCH}")
+        sha = None
+        if isinstance(existing, dict):
+            err_code = existing.get("_error_code")
+            if err_code and err_code != 404:
+                return True
+            if "content" in existing:
+                sha = existing.get("sha")
+                try:
+                    lock_obj = json.loads(base64.b64decode(existing["content"]).decode("utf-8"))
+                    if lock_obj.get("date") == date_str:
+                        logger.info(f"⏭️ قفل ابری پیام صبحگاهی برای {date_str} قبلاً توسط سرور دیگری ثبت شده است.")
+                        return False
+                except Exception:
+                    pass
+
+        new_content = base64.b64encode(json.dumps({"date": date_str}).encode("utf-8")).decode("ascii")
+        payload = {
+            "message": f"Claim daily quote lock for {date_str}",
+            "content": new_content,
+            "branch": BACKUP_BRANCH,
+        }
+        if sha:
+            payload["sha"] = sha
+
+        res = await _github_api_request(f"/contents/{DAILY_QUOTE_LOCK_PATH}", payload, method="PUT")
+        if isinstance(res, dict) and res.get("_error_code") in (409, 422):
+            logger.info(f"⏭️ رقابت همزمان سرورها برای {date_str}: سرور دیگر برنده قفل شد.")
+            return False
+        if res and "_error_code" not in res:
+            return True
+        return True
+    except Exception as exc:
+        logger.warning(f"Daily quote lock check warning: {exc}")
+        return True
 
 async def restore_from_cloud():
     """بازیابی و رمزگشایی داده‌ها از شاخه db-storage هنگام بالا آمدن سرور"""
@@ -303,6 +350,19 @@ async def restore_from_cloud():
                     cf.get("emoji", "🍽️"),
                     cf.get("description", ""),
                     cf.get("created_at")
+                ))
+
+            for ec in dump.get("expense_comments", []):
+                await db.execute("""
+                    INSERT OR REPLACE INTO expense_comments (id, expense_id, group_id, user_id, comment_text, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (
+                    ec["id"],
+                    ec["expense_id"],
+                    ec["group_id"],
+                    ec["user_id"],
+                    ec["comment_text"],
+                    ec.get("created_at")
                 ))
 
             # سازگاری خودکار کارت‌های تکی قبلی در جدول users

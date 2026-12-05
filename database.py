@@ -186,6 +186,22 @@ async def init_db():
         """)
         await db.execute("CREATE INDEX IF NOT EXISTS idx_custom_foods_group ON custom_foods(group_id);")
 
+        # جدول کامنت‌ها و نظرات اعضا روی هزینه‌ها
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS expense_comments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                expense_id INTEGER NOT NULL,
+                group_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                comment_text TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (expense_id) REFERENCES expenses (id) ON DELETE CASCADE,
+                FOREIGN KEY (group_id) REFERENCES groups (id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            )
+        """)
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_expense_comments_exp ON expense_comments(expense_id);")
+
         # جدول پایش زمان فعالیت سرور و مصرف ساعات هاست
         await db.execute("""
             CREATE TABLE IF NOT EXISTS server_monitor_logs (
@@ -686,7 +702,75 @@ async def get_active_expenses(group_id: int) -> list[dict]:
             """, (exp["id"],)) as cursor_s:
                 exp["shares"] = [dict(r) for r in await cursor_s.fetchall()]
 
+        comments_map = await _fetch_comments_map(db, [exp["id"] for exp in expenses])
+        for exp in expenses:
+            exp["comments"] = comments_map.get(exp["id"], [])
+
         return expenses
+
+
+async def _fetch_comments_map(conn: aiosqlite.Connection, expense_ids: list[int]) -> dict[int, list[dict]]:
+    """دریافت دسته‌ای کامنت‌های فهرست هزینه‌ها روی یک اتصال فعال دیتابیس"""
+    if not expense_ids:
+        return {}
+    placeholders = ",".join("?" for _ in expense_ids)
+    result: dict[int, list[dict]] = {int(eid): [] for eid in expense_ids}
+    try:
+        async with conn.execute(f"""
+            SELECT ec.id, ec.expense_id, ec.group_id, ec.user_id, ec.comment_text, ec.created_at,
+                   COALESCE(gm.nickname, u.calling_name, u.full_name, 'عضو') AS author_name
+            FROM expense_comments ec
+            LEFT JOIN users u ON ec.user_id = u.id
+            LEFT JOIN group_members gm ON gm.group_id = ec.group_id AND gm.user_id = ec.user_id
+            WHERE ec.expense_id IN ({placeholders})
+            ORDER BY ec.id ASC
+        """, tuple(int(eid) for eid in expense_ids)) as cursor:
+            for r in await cursor.fetchall():
+                d = dict(r)
+                result.setdefault(d["expense_id"], []).append(d)
+    except Exception:
+        pass
+    return result
+
+
+async def add_expense_comment(expense_id: int, group_id: int, user_id: int, comment_text: str) -> int | None:
+    """ثبت کامنت یا یادداشت جدید روی یک هزینه و همگام‌سازی ابری"""
+    clean_text = (comment_text or "").strip()
+    if not clean_text:
+        return None
+    clean_text = clean_text[:500]
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT id FROM expenses WHERE id = ? AND group_id = ?", (expense_id, group_id)) as cur:
+            if not await cur.fetchone():
+                return None
+        cursor = await db.execute("""
+            INSERT INTO expense_comments (expense_id, group_id, user_id, comment_text)
+            VALUES (?, ?, ?, ?)
+        """, (expense_id, group_id, user_id, clean_text))
+        comment_id = cursor.lastrowid
+        await db.commit()
+        schedule_cloud_backup()
+        return comment_id
+
+
+async def get_expense_comments(expense_id: int, limit: int = 30) -> list[dict]:
+    """دریافت لیست کامنت‌های یک هزینه به ترتیب زمان ثبت"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        comments = (await _fetch_comments_map(db, [expense_id])).get(int(expense_id), [])
+        return comments[-limit:] if limit and len(comments) > limit else comments
+
+
+async def delete_expense_comment(comment_id: int, user_id: int | None = None) -> bool:
+    """حذف کامنت هزینه (توسط نویسنده کامنت یا مدیریت)"""
+    async with aiosqlite.connect(DB_PATH) as db:
+        if user_id is not None:
+            cursor = await db.execute("DELETE FROM expense_comments WHERE id = ? AND user_id = ?", (comment_id, user_id))
+        else:
+            cursor = await db.execute("DELETE FROM expense_comments WHERE id = ?", (comment_id,))
+        await db.commit()
+        schedule_cloud_backup()
+        return cursor.rowcount > 0
 
 
 async def get_group_history(group_id: int, limit: int = 20) -> list[dict]:
@@ -705,7 +789,7 @@ async def get_group_history(group_id: int, limit: int = 20) -> list[dict]:
 
 
 async def get_expense_by_id(expense_id: int, group_id: int) -> dict | None:
-    """دریافت اطلاعات یک هزینه به همراه پرداخت‌کننده و سهم‌ها"""
+    """دریافت اطلاعات یک هزینه به همراه پرداخت‌کننده، سهم‌ها و کامنت‌ها"""
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute("""
@@ -736,6 +820,7 @@ async def get_expense_by_id(expense_id: int, group_id: int) -> dict | None:
                 shares.append(d)
             expense["shares"] = shares
 
+        expense["comments"] = (await _fetch_comments_map(db, [expense_id])).get(int(expense_id), [])
         return expense
 
 
@@ -964,7 +1049,11 @@ async def update_expense_full(
 async def delete_expense(expense_id: int, group_id: int) -> bool:
     """حذف یک هزینه"""
     async with aiosqlite.connect(DB_PATH) as db:
-        # حذف سهم‌ها
+        # حذف کامنت‌ها و سهم‌ها
+        try:
+            await db.execute("DELETE FROM expense_comments WHERE expense_id = ?", (expense_id,))
+        except Exception:
+            pass
         await db.execute("DELETE FROM expense_shares WHERE expense_id = ?", (expense_id,))
         cursor = await db.execute("DELETE FROM expenses WHERE id = ? AND group_id = ?", (expense_id, group_id))
         await db.commit()
@@ -1194,6 +1283,7 @@ async def reset_all_database():
     """پاکسازی کامل و ریست تمام اطلاعات دیتابیس (جداول، گروه‌ها، اعضا و هزینه‌ها)"""
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("PRAGMA foreign_keys = OFF;")
+        await db.execute("DELETE FROM expense_comments;")
         await db.execute("DELETE FROM expense_shares;")
         await db.execute("DELETE FROM expenses;")
         await db.execute("DELETE FROM group_members;")

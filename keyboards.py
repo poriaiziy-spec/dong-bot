@@ -553,8 +553,8 @@ def expense_history_keyboard(expenses: list[dict], group_id: int) -> InlineKeybo
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
-def single_expense_keyboard(expense_id: int, group_id: int, can_edit: bool = False) -> InlineKeyboardMarkup:
-    """مشاهده جزئیات، ویرایش مبلغ، افراد سهیم، پرداخت‌کننده یا حذف یک هزینه"""
+def single_expense_keyboard(expense_id: int, group_id: int, can_edit: bool = False, comment_count: int = 0) -> InlineKeyboardMarkup:
+    """مشاهده جزئیات، ثبت کامنت، ویرایش مبلغ، افراد سهیم، پرداخت‌کننده یا حذف یک هزینه"""
     keyboard = []
     if can_edit:
         keyboard.append([
@@ -564,6 +564,10 @@ def single_expense_keyboard(expense_id: int, group_id: int, can_edit: bool = Fal
         keyboard.append([
             InlineKeyboardButton(text="💳 ویرایش پرداخت‌کننده", callback_data=f"exp:edit_pyr:{expense_id}:{group_id}")
         ])
+    cmt_label = f"💬 افزودن کامنت ({comment_count})" if comment_count > 0 else "💬 گذاشتن کامنت"
+    keyboard.append([
+        InlineKeyboardButton(text=cmt_label, callback_data=f"exp:cmt:{expense_id}:{group_id}")
+    ])
     keyboard.append([
         InlineKeyboardButton(text="🗑️ حذف این هزینه", callback_data=f"exp:del:{expense_id}:{group_id}")
     ])
