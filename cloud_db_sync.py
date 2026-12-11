@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import os
 import json
+import time
 import base64
 import hashlib
 import urllib.request
@@ -28,6 +29,8 @@ BACKUP_BRANCH = "db-storage"
 
 _backup_lock = asyncio.Lock()
 _last_backup_status = {"timestamp": None, "success": False, "details": "هنوز بکاپی ثبت نشده است"}
+_last_known_cloud_commit_sha: str | None = None
+_last_cloud_check_ts: float = 0.0
 
 def _get_fernet() -> Fernet:
     """تولید کلید رمزنگاری متقارن AES-256 بر پایه کلید اختصاصی بات"""
@@ -166,6 +169,9 @@ async def _do_backup(is_reset: bool = False) -> bool:
 
             res = await _github_api_request(f"/contents/{BACKUP_FILE_PATH}", payload, method="PUT")
             if res and "_error_code" not in res:
+                global _last_known_cloud_commit_sha
+                if isinstance(res.get("commit"), dict) and res["commit"].get("sha"):
+                    _last_known_cloud_commit_sha = res["commit"]["sha"]
                 total_cards = len(dump.get("user_cards", []))
                 total_users = len(dump.get("users", []))
                 total_groups = len(dump.get("groups", []))
@@ -415,11 +421,39 @@ def schedule_cloud_backup(immediate: bool = False):
 
     _debounce_task = loop.create_task(_debounced())
 
+async def sync_from_cloud_if_updated(min_interval_seconds: int = 12) -> bool:
+    """بررسی سریع تغییر بکاپ ابری و همگام‌سازی خودکار دیتابیس محلی در صورت ثبت تغییر روی سرور دیگر"""
+    global _last_known_cloud_commit_sha, _last_cloud_check_ts
+    if not GITHUB_TOKEN:
+        return False
+    now = time.monotonic()
+    if min_interval_seconds > 0 and (now - _last_cloud_check_ts) < min_interval_seconds:
+        return False
+    if _backup_lock.locked():
+        return False
+
+    async with _backup_lock:
+        _last_cloud_check_ts = time.monotonic()
+        try:
+            commits = await _github_api_request(f"/commits?sha={BACKUP_BRANCH}&path={BACKUP_FILE_PATH}&per_page=1")
+            if not isinstance(commits, list) or not commits:
+                return False
+            latest_sha = commits[0].get("sha")
+            if latest_sha and latest_sha != _last_known_cloud_commit_sha:
+                await restore_from_cloud()
+                _last_known_cloud_commit_sha = latest_sha
+                return True
+        except Exception as e:
+            logger.debug(f"Cloud sync check skipped: {e}")
+        return False
+
+
 async def start_periodic_cloud_backup(interval_seconds: int = 300):
-    """بکاپ‌گیری دوره‌ای هر ۵ دقیقه یکبار در پس‌زمینه"""
+    """بکاپ‌گیری دوره‌ای هر ۵ دقیقه یکبار در پس‌زمینه (همگام‌سازی قبل از ثبت)"""
     while True:
         try:
             await asyncio.sleep(interval_seconds)
+            await sync_from_cloud_if_updated(min_interval_seconds=0)
             await backup_to_cloud()
         except asyncio.CancelledError:
             break

@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import asyncio
 import logging
 from pathlib import Path
 from aiohttp import web
@@ -4544,6 +4545,12 @@ async def api_user_data_handler(request: web.Request) -> web.Response:
                 "custom_foods": []
             }, headers={"Access-Control-Allow-Origin": "*"})
 
+        try:
+            from cloud_db_sync import sync_from_cloud_if_updated
+            await asyncio.wait_for(sync_from_cloud_if_updated(min_interval_seconds=12), timeout=3.0)
+        except Exception:
+            pass
+
         await db.ensure_user_exists(user_id)
 
         async with aiosqlite.connect(db.DB_PATH) as conn:
@@ -4998,6 +5005,12 @@ async def api_update_preferences_handler(request: web.Request) -> web.Response:
     try:
         body = await request.json()
         user_id = int(body["user_id"])
+        try:
+            from cloud_db_sync import sync_from_cloud_if_updated
+            await asyncio.wait_for(sync_from_cloud_if_updated(min_interval_seconds=12), timeout=3.0)
+        except Exception:
+            pass
+
         await db.ensure_user_exists(user_id)
         if "daily_quote_enabled" in body:
             await db.set_user_preference(user_id, "daily_quote_enabled", bool(body["daily_quote_enabled"]))
@@ -5025,6 +5038,12 @@ async def api_update_profile_handler(request: web.Request) -> web.Response:
                 status=400,
                 headers={"Access-Control-Allow-Origin": "*"},
             )
+        try:
+            from cloud_db_sync import sync_from_cloud_if_updated
+            await asyncio.wait_for(sync_from_cloud_if_updated(min_interval_seconds=12), timeout=3.0)
+        except Exception:
+            pass
+
         await db.ensure_user_exists(user_id)
         await db.set_user_calling_name(user_id, clean)
         return web.json_response({"success": True, "calling_name": clean}, headers={"Access-Control-Allow-Origin": "*"})

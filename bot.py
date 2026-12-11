@@ -191,6 +191,16 @@ async def set_bot_commands(bot: Bot):
             logger.debug(f"Admin command scope skip for {admin_id}: {e}")
 
 
+def is_duplicate_cloud_instance() -> bool:
+    """تشخیص سرور ابری تکراری (مثلاً سرویس دوم Render یا HuggingFace) برای جلوگیری از تداخل و دوگانگی"""
+    if os.getenv("SPACE_ID"):
+        return True
+    render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip()
+    if render_url and "dong-bot-1.onrender.com" not in render_url:
+        return True
+    return False
+
+
 async def main():
     if not BOT_TOKEN or BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
         logger.error(
@@ -204,6 +214,18 @@ async def main():
 
     # سرور سبک وب برای زنده نگه داشتن در هاست‌های ابری
     web_runner, web_app = await start_health_check_server()
+
+    if is_duplicate_cloud_instance():
+        logger.warning(
+            f"💤 این سرور به‌عنوان نمونه تکراری شناسایی شد "
+            f"(RENDER_EXTERNAL_URL={os.getenv('RENDER_EXTERNAL_URL')}, SPACE_ID={os.getenv('SPACE_ID')}). "
+            "پولینگ ربات، بکاپ خودکار و پیام صبحگاهی روی این سرور غیرفعال شد تا فقط dong-bot-1 فعال باشد."
+        )
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await web_runner.cleanup()
+        return
 
     # پشتیبانی از پروکسی در صورت نیاز
     session = None

@@ -1045,6 +1045,18 @@ async def test_all_scenarios():
         restored_comments = await db.get_expense_comments(sync_exp_id)
         assert len(restored_comments) == 1 and restored_comments[0]["comment_text"] == "تست همگام‌سازی کامنت"
 
+        # تست همگام‌سازی خودکار از کلاد هنگام تغییر کامیت بکاپ
+        cloud_db_sync._last_known_cloud_commit_sha = "old_sha_000"
+        async def mock_commits_and_content(endpoint, payload=None, method="GET"):
+            if endpoint.startswith("/commits"):
+                return [{"sha": "new_sha_456"}]
+            if "contents" in endpoint and cloud_storage.get("content"):
+                return cloud_storage
+            return None
+        cloud_db_sync._github_api_request = mock_commits_and_content
+        assert (await cloud_db_sync.sync_from_cloud_if_updated(min_interval_seconds=0)) is True
+        assert (await cloud_db_sync.sync_from_cloud_if_updated(min_interval_seconds=0)) is False
+
         # تست قفل توزیع‌شده پیام صبحگاهی بین دو سرور
         assert (await cloud_db_sync.claim_daily_quote_slot("2026-12-05")) is True
         async def mock_lock_conflict(endpoint, payload=None, method="GET"):
