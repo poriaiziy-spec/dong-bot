@@ -192,12 +192,14 @@ async def set_bot_commands(bot: Bot):
 
 
 def is_duplicate_cloud_instance() -> bool:
-    """تشخیص سرور ابری تکراری (مثلاً سرویس دوم Render یا HuggingFace) برای جلوگیری از تداخل و دوگانگی"""
-    if os.getenv("SPACE_ID"):
+    """در صورت تنظیم متغیر محیطی PRIMARY_HOST یا FORCE_STANDBY، سرور غیرمتناظر را در حالت سکوت نگه می‌دارد"""
+    if os.getenv("FORCE_STANDBY", "").strip() == "1":
         return True
-    render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip()
-    if render_url and "dong-bot-1.onrender.com" not in render_url:
-        return True
+    primary_host = os.getenv("PRIMARY_HOST", "").strip().lower()
+    if primary_host:
+        current_url = (os.getenv("RENDER_EXTERNAL_URL") or os.getenv("SPACE_HOST") or os.getenv("WEB_APP_URL") or "").strip().lower()
+        if current_url and primary_host not in current_url:
+            return True
     return False
 
 
