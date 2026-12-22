@@ -778,6 +778,103 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             box-shadow: 0 0 8px var(--gold-primary);
         }
 
+        .nav-dock-btn.fab-center {
+            flex: 0 0 64px;
+            height: 54px;
+            margin-top: -18px;
+            border-radius: 18px;
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            color: #080c14;
+            box-shadow: 0 8px 24px rgba(245, 158, 11, 0.45), inset 0 1px 0 rgba(255,255,255,0.4);
+            border: 1px solid rgba(255,255,255,0.25);
+        }
+
+        .nav-dock-btn.fab-center .nav-icon {
+            font-size: 1.45rem;
+            line-height: 1;
+        }
+
+        .nav-dock-btn.fab-center.active::after {
+            display: none;
+        }
+
+        .nav-dock-btn.fab-center:active {
+            transform: scale(0.92);
+        }
+
+        .quick-action-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            margin-bottom: 18px;
+        }
+
+        .quick-action-tile {
+            background: var(--bg-card);
+            border: 1px solid var(--border-glass);
+            border-radius: var(--radius-md);
+            padding: 12px 6px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            cursor: pointer;
+            color: var(--text-main);
+            font-family: var(--font-family);
+            font-size: 0.74rem;
+            font-weight: 700;
+            transition: transform 0.18s, border-color 0.2s, background 0.2s;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+        }
+
+        .quick-action-tile:active {
+            transform: scale(0.94);
+            border-color: var(--gold-primary);
+            background: var(--bg-card-hover);
+        }
+
+        .quick-action-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 12px;
+            background: rgba(245, 158, 11, 0.14);
+            border: 1px solid rgba(245, 158, 11, 0.28);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.15rem;
+        }
+
+        .quick-amt-chips {
+            display: flex;
+            gap: 6px;
+            overflow-x: auto;
+            padding-top: 8px;
+            scrollbar-width: none;
+        }
+
+        .quick-amt-chip {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-glass);
+            color: var(--text-sub);
+            border-radius: var(--radius-full);
+            padding: 5px 11px;
+            font-family: var(--font-family);
+            font-size: 0.75rem;
+            font-weight: 700;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: all 0.18s;
+        }
+
+        .quick-amt-chip:active {
+            background: rgba(245, 158, 11, 0.2);
+            border-color: var(--gold-primary);
+            color: var(--gold-primary);
+            transform: scale(0.95);
+        }
+
         /* نوتیفیکیشن / Toast شناور لوکس */
         .toast {
             position: fixed;
@@ -1016,6 +1113,26 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 </div>
             </div>
 
+            <!-- دسترسی‌های سریع مثل اپ مالی -->
+            <div class="quick-action-grid">
+                <button type="button" class="quick-action-tile" onclick="switchTab('add-expense')">
+                    <span class="quick-action-icon">💸</span>
+                    <span>ثبت هزینه</span>
+                </button>
+                <button type="button" class="quick-action-tile" onclick="switchTab('groups')">
+                    <span class="quick-action-icon" style="background:rgba(16,185,129,0.14); border-color:rgba(16,185,129,0.3);">⚖️</span>
+                    <span>تسویه و دنگ</span>
+                </button>
+                <button type="button" class="quick-action-tile" onclick="switchTab('shopping')">
+                    <span class="quick-action-icon" style="background:rgba(56,189,248,0.14); border-color:rgba(56,189,248,0.3);">🛒</span>
+                    <span>لیست خرید</span>
+                </button>
+                <button type="button" class="quick-action-tile" onclick="openAddCardModal()">
+                    <span class="quick-action-icon" style="background:rgba(244,63,94,0.12); border-color:rgba(244,63,94,0.28);">💳</span>
+                    <span>کارت جدید</span>
+                </button>
+            </div>
+
             <!-- خلاصه گروه‌های من در یک نگاه -->
             <div class="card" id="dashboardGroupsSummaryCard">
                 <div class="card-header">
@@ -1027,12 +1144,6 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                         <div class="loading-spinner"></div>
                     </div>
                 </div>
-            </div>
-
-            <!-- کارت جمله روز کافه‌ای -->
-            <div class="quote-card">
-                <div class="quote-header">☕ جرعه‌ای حس خوب کافه‌ای:</div>
-                <div class="quote-text" id="dailyQuoteText">قهوه‌ت رو بنوش، نفس عمیق بکش؛ قشنگ‌ترین اتفاق‌ها همیشه بی‌خبر میان ✨</div>
             </div>
 
             <!-- کارت‌های بانکی من (Apple Wallet Style) -->
@@ -1049,14 +1160,10 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 </div>
             </div>
 
-            <!-- میانبرهای سریع و تعاملی -->
-            <div class="card">
-                <div class="card-title" style="margin-bottom:14px;">⚡ دسترسی‌های سریع</div>
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
-                    <button class="copy-btn" style="padding:14px 8px; justify-content:center; font-size:0.85rem;" onclick="switchTab('add-expense')">💸 ثبت هزینه</button>
-                    <button class="copy-btn" style="padding:14px 8px; justify-content:center; font-size:0.85rem;" onclick="switchTab('shopping')">🛒 فاکتور خرید</button>
-                    <button class="copy-btn" style="padding:14px 8px; justify-content:center; font-size:0.85rem;" onclick="switchTab('food')">🍕 گردونه غذا</button>
-                </div>
+            <!-- کارت جمله روز کافه‌ای -->
+            <div class="quote-card">
+                <div class="quote-header">☕ جرعه‌ای حس خوب کافه‌ای:</div>
+                <div class="quote-text" id="dailyQuoteText">قهوه‌ت رو بنوش، نفس عمیق بکش؛ قشنگ‌ترین اتفاق‌ها همیشه بی‌خبر میان ✨</div>
             </div>
         </section>
 
@@ -1098,6 +1205,13 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 <div id="simpleAmountBox" class="form-group">
                     <label class="form-label">مبلغ کل (تومان):</label>
                     <input type="text" inputmode="numeric" id="expenseAmountInput" class="form-control" placeholder="مثلاً: 140000 یا ۱۴۰,۰۰۰" oninput="showLiveTomanHint(this, 'addExpAmountHint'); updateSharePreview();">
+                    <div class="quick-amt-chips">
+                        <button type="button" class="quick-amt-chip" onclick="setQuickAmount(50000)">۵۰ هزار</button>
+                        <button type="button" class="quick-amt-chip" onclick="setQuickAmount(100000)">۱۰۰ هزار</button>
+                        <button type="button" class="quick-amt-chip" onclick="setQuickAmount(200000)">۲۰۰ هزار</button>
+                        <button type="button" class="quick-amt-chip" onclick="setQuickAmount(500000)">۵۰۰ هزار</button>
+                        <button type="button" class="quick-amt-chip" onclick="setQuickAmount(1000000)">۱ میلیون</button>
+                    </div>
                     <div id="addExpAmountHint" class="toman-hint"></div>
                 </div>
 
@@ -1298,9 +1412,9 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
                 <span class="nav-icon">👥</span>
                 <span>گروه‌ها</span>
             </button>
-            <button class="nav-dock-btn" id="btn-add-expense" onclick="switchTab('add-expense')">
-                <span class="nav-icon">➕</span>
-                <span>ثبت هزینه</span>
+            <button class="nav-dock-btn fab-center" id="btn-add-expense" onclick="switchTab('add-expense')">
+                <span class="nav-icon">＋</span>
+                <span>ثبت</span>
             </button>
             <button class="nav-dock-btn" id="btn-shopping" onclick="switchTab('shopping')">
                 <span class="nav-icon">🛒</span>
@@ -1740,6 +1854,15 @@ MINI_APP_HTML = r"""<!DOCTYPE html>
             if (!hint || !inputEl) return;
             const val = parseNum(inputEl.value);
             hint.innerText = val > 0 ? ('معادل: ' + formatToman(val)) : '';
+        }
+
+        function setQuickAmount(amount) {
+            const inp = document.getElementById('expenseAmountInput');
+            if (!inp) return;
+            inp.value = String(amount);
+            showLiveTomanHint(inp, 'addExpAmountHint');
+            updateSharePreview();
+            if (tg?.HapticFeedback) tg.HapticFeedback.selectionChanged();
         }
 
         async function runLocked(btn, asyncFn) {

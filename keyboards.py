@@ -8,19 +8,19 @@ def main_menu_keyboard(user_id: int | None = None) -> InlineKeyboardMarkup:
         app_url += f"?user_id={user_id}"
     keyboard = [
         [
-            InlineKeyboardButton(text="📱 مینی‌اپ کافه دنگ ☕✨", web_app=WebAppInfo(url=app_url))
+            InlineKeyboardButton(text="🚀 ورود به اپلیکیشن کافه دنگ ☕", web_app=WebAppInfo(url=app_url))
         ],
         [
-            InlineKeyboardButton(text="⚡ ثبت سریع هزینه", callback_data="nav:quick_add"),
-            InlineKeyboardButton(text="👥 گروه‌های من", callback_data="nav:my_groups")
+            InlineKeyboardButton(text="⚡ ثبت سریع خرج", callback_data="nav:quick_add"),
+            InlineKeyboardButton(text="👥 دورهمی‌های من", callback_data="nav:my_groups")
         ],
         [
-            InlineKeyboardButton(text="➕ ایجاد گروه دنگ جدید", callback_data="nav:new_group"),
-            InlineKeyboardButton(text="💳 شماره کارت بانکی من", callback_data="nav:my_card")
+            InlineKeyboardButton(text="➕ گروه جدید", callback_data="nav:new_group"),
+            InlineKeyboardButton(text="💳 کارت‌های من", callback_data="nav:my_card")
         ],
         [
-            InlineKeyboardButton(text="⚙️ تنظیمات و نام من", callback_data="nav:settings"),
-            InlineKeyboardButton(text="ℹ️ راهنمای استفاده", callback_data="nav:help")
+            InlineKeyboardButton(text="⚙️ تنظیمات و پروفایل", callback_data="nav:settings"),
+            InlineKeyboardButton(text="ℹ️ راهنما", callback_data="nav:help")
         ]
     ]
     return InlineKeyboardMarkup(inline_keyboard=keyboard)

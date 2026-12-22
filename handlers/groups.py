@@ -24,9 +24,8 @@ async def handle_my_groups(event: Message | CallbackQuery, state: FSMContext):
     
     if not groups:
         text = (
-            f"هنوز تو هیچ دورهمی و گروهی نیستی <b>{safe(calling_name)}</b> قشنگم! ☕❤️\n\n"
-            "بیا با هم اولین گروه دنگ رو بسازیم تا رفقات رو بیاری و تمام حساب‌کتاب‌ها رو برات با عشق راست‌وریس کنم:\n"
-            "👇 روی دکمه زیر بزن تا با هم شروع کنیم عزیز دلم:"
+            f"📭 <b>هنوز عضو گروهی نیستی {safe(calling_name)} جان!</b>\n\n"
+            "یه دورهمی جدید بساز یا با لینک دعوت دوستانت وارد شو:"
         )
         markup = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="➕ ساخت گروه جدید", callback_data="nav:new_group")],
@@ -34,8 +33,9 @@ async def handle_my_groups(event: Message | CallbackQuery, state: FSMContext):
         ])
     else:
         text = (
-            f"👥 <b>دورهمی‌های شما {safe(calling_name)} جانم:</b> ☕❤️\n\n"
-            "روی هر گروهی که دوست داری بزن تا با هم بریم توی داشبوردش و به حساب‌کتاب‌ها برسیم:"
+            f"👥 <b>دورهمی‌های شما ({len(groups)} گروه)</b>\n"
+            "━━━━━━━━━━━━━━━\n"
+            "گروه مورد نظر را انتخاب کن:"
         )
         markup = kb.groups_list_keyboard(groups)
         

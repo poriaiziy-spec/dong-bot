@@ -22,30 +22,32 @@ async def build_main_menu_text(user_id: int, calling_name: str, is_returning: bo
     grp_cnt = bal["groups_count"]
 
     if grp_cnt == 0:
-        status_block = "📭 هنوز عضو گروهی نیستی — از پایین یه گروه بساز یا با لینک دعوت دوستات وارد شو!"
+        status_block = "📭 هنوز عضو گروهی نیستی — از پایین یه گروه بساز یا با لینک دعوت وارد شو."
     elif net > 0:
-        status_block = f"💚 <b>وضعیت کلی شما:</b> {format_amount(net)} طلبکار"
+        status_block = f"💚 <b>تراز خالص:</b> +{format_amount(net)} (طلبکار)"
     elif net < 0:
-        status_block = f"🔴 <b>وضعیت کلی شما:</b> {format_amount(abs(net))} بدهکار"
+        status_block = f"🔴 <b>تراز خالص:</b> −{format_amount(abs(net))} (بدهکار)"
     else:
-        status_block = "✨ <b>وضعیت کلی شما:</b> همه حساب‌هات صاف و تسویه‌ست!"
+        status_block = "✨ <b>تراز خالص:</b> صفر (همه حساب‌ها صاف)"
 
     if grp_cnt > 0 and (cred > 0 or debt > 0):
-        status_block += f"\n<i>(در {grp_cnt} گروه • طلب: {format_amount(cred)} | بدهی: {format_amount(debt)})</i>"
+        status_block += f"\n📁 در <b>{grp_cnt}</b> گروه • طلب: {format_amount(cred)} | بدهی: {format_amount(debt)}"
 
     fp = await db.get_user_fun_profile(user_id)
-    fun_line = f"🎭 <b>پروفایل فان شما:</b> {fp['fun_avatar']} {safe(fp['fun_title'])}"
+    fun_line = f"🎭 {fp['fun_avatar']} <i>{safe(fp['fun_title'])}</i>"
 
     greeting = (
-        f"سلام <b>{safe(calling_name)}</b> عزیز! خوش برگشتی به کافه دنگ ☕"
+        f"☕ <b>کافه دنگ</b> | خوش برگشتی <b>{safe(calling_name)}</b>"
         if is_returning
-        else f"سلام <b>{safe(calling_name)}</b> عزیز! به <b>کافه دنگ ☕</b> خوش اومدی"
+        else f"☕ <b>کافه دنگ</b> | سلام <b>{safe(calling_name)}</b>"
     )
     return (
         f"{greeting}\n"
-        f"{fun_line}\n\n"
-        f"{status_block}\n\n"
-        "💡 <i>نکته سریع: همینجا می‌تونی بگی «پیتزا ۳۵۰ هزار» تا فوری ثبتش کنم، یا از دکمه‌های زیر استفاده کنی:</i>"
+        f"{fun_line}\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"{status_block}\n"
+        "━━━━━━━━━━━━━━━\n"
+        "💡 <i>ثبت سریع: همینجا بنویس «پیتزا ۳۵۰ هزار» یا اپ رو باز کن:</i>"
     )
 
 
